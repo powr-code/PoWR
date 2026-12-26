@@ -31,7 +31,10 @@ C***********************************************************************
           PJ=P(J)
           PJPJ=PJ*PJ
           I=(J-1)*ND+L
-          Z(I)=SQRT(RR-PJPJ)
+C*          Z(I)=SQRT(RR-PJPJ)
+C*         gfort compiler at highest optimization created negative
+C*       radicand; therefore (15-Jan-2026)  
+          Z(I)=SQRT(MAX(0.,(RR-PJPJ)))
         ENDDO
       ENDDO
 

@@ -5,13 +5,13 @@ C***  zugeordnet.
 C*****************************************************************
 
       CHARACTER SYMBOL*(*)
-      PARAMETER (MAXELEM = 26)
-      CHARACTER*10 ELEMNAME(MAXELEM)
-      CHARACTER*2 ELEMSYMBOL(MAXELEM)
-      REAL ELEMMASSE(MAXELEM)
-      REAL ELEMSTAGE(MAXELEM)
-C      CHARACTER*5 ELEMMASSE(MAXELEM)
-C      CHARACTER*3 ELEMSTAGE(MAXELEM)
+      PARAMETER (MAXATOM = 30)
+      CHARACTER*10 ELEMNAME(MAXATOM)
+      CHARACTER*2 ELEMSYMBOL(MAXATOM)
+      REAL ELEMMASSE(MAXATOM)
+      REAL ELEMSTAGE(MAXATOM)
+C      CHARACTER*5 ELEMMASSE(MAXATOM)
+C      CHARACTER*3 ELEMSTAGE(MAXATOM)
       INTEGER Z
       CHARACTER*10 NAME
 
@@ -24,7 +24,8 @@ C      CHARACTER*3 ELEMSTAGE(MAXELEM)
      6                 'S ', 'CL', 'AR', 
      7                 'K ', 'CA', 'SC', 
      8                 'TI', 'V ', 'CR', 
-     9                 'MN', 'G '/
+     9                 'MN', 'G ', 'CO',
+     1                 'NI', 'CU', 'ZN'/
 
       
       DATA ELEMNAME /'HYDROGEN  ', 'HELIUM    ', 'LITHIUM   ', 
@@ -35,7 +36,8 @@ C      CHARACTER*3 ELEMSTAGE(MAXELEM)
      6               'SULFUR    ', 'CHLORINE  ', 'ARGON     ', 
      7               'POTASSIUM ', 'CALCIUM   ', 'SCANDIUM  ', 
      8               'TITANIUM  ', 'VANADIUM  ', 'CHROMIUM  ', 
-     9               'MANGANESE ', 'GENERIC   '/
+     9               'MANGANESE ', 'GENERIC   ', 'COBALT    ',
+     1               'NICKEL    ', 'COPPER    ', 'ZINC      '/
 
 C    Fuer H, HE, C, N, O, SI, P, NE sind hier Werte eingetragen, die ich aus
 C    DATOM-Files zusammengesucht habe, der Rest ist aus dem
@@ -48,7 +50,8 @@ C    Periodensystem abgeschrieben.
      6               32.07, 35.45, 39.95, 
      7               39.10, 40.08, 44.96, 
      8               47.87, 50.94, 52.00, 
-     9               54.94, 0.00 /
+     9               54.94,  0.00, 58.93,
+     1               58.69, 63.55, 65.38/
      
      
 C    Fuer H, HE, C, N, O, SI, P, NE sind hier Werte eingetragen, die ich aus
@@ -61,11 +64,12 @@ C    DATOM-Files zusammengesucht habe, der Rest ist willkuerlich auf 2 gesetzt
      6                 2. ,2. ,2. ,  
      7                 2. ,2. ,2. , 
      8                 2. ,2. ,2. , 
-     9                 2. ,2. /   
+     9                 2. ,2. ,2. ,
+     1                 2. ,2. ,2. /   
      
 
       
-      DO Z=1, MAXELEM
+      DO Z=1, MAXATOM
          IF (SYMBOL .EQ. ELEMSYMBOL(Z)) THEN
            WRITE(NAME,'(A)') ELEMNAME(Z)
 C	   READ (ELEMSTAGE(Z), FMT='(F5.0)', ERR=900) STAGE

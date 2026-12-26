@@ -6,7 +6,7 @@
      >    NCHARG, POPNUM, N, VDOP, ELEVEL, EION, PATH_LEMKE_DAT,
      >    DD_VDOP, DD_VDOPDU, IND_ORIGLEV, BDD_VDOP,
      >    DD_VMICDU, GRIEMPAR, TAUMAX, TAUMINBROAD, IMOD, MAXMOD, 
-     >    EINST, NDIM)
+     >    EINST, NDIM, XMAXLINL)
 
 
 C***********************************************************************      
@@ -28,11 +28,12 @@ C***********************************************************************
       INTEGER, INTENT(IN) :: NDDIM
 C* take only vector!
       REAL, DIMENSION(ND), INTENT(IN) :: DD_VDOP, DD_VDOPDU, DD_VMICDU
+      DIMENSION XMAXLINL(ND)
       DIMENSION KODATIND(2), NOM(2), MAINQN(2), NCHARG(2) 
       DIMENSION ELEVEL(2), EION(2)
       DIMENSION T(ND), ENTOT(ND), RNE(ND)
       DIMENSION IND_ORIGLEV(MAXLAP)
-      DIMENSION POPNUM(NDDIM,N)
+ccc      DIMENSION POPNUM(ND,N)
       DIMENSION AVOIGT(MAXLAP,NDDIM,MAXMOD), GRIEMPAR(MAXLAP,NDDIM,MAXMOD)
       DIMENSION EINST(NDIM,NDIM)
 
@@ -190,11 +191,11 @@ C***        Normalization
 C***   We realized that the Lemke tables already include thermal broadening. 
 C***   Therefore, the routine VDOP_STRUCT now provides the array 
 C***   DD_VMICDU (vmic) in addition to DD_VDOPDU. ~~Tomer, 7.5.2015
-C***   CONVOLGAUUS_FLEX convolves with gaussian corresponding to an arbitrary VDOP
+C***   CONVOLGAUS_FLEX convolves with gaussian of width DD_VMICDU(L)
             NDAT = 2 * NFDIMPHITAB + 1
             DD_VMICDU_SQRD = DD_VMICDU(L)**2
             CALL CONVOLGAUSS_FLEX (PHITAB(-NFDIMPHITAB,L,NLPHITAB), 
-     >          PHISCRATCH, NDAT, DXMAX, DD_VDOPDU(L), DD_VMICDU_SQRD)        
+     >          PHISCRATCH, NDAT, DXMAX, DD_VMICDU(L), DD_VMICDU_SQRD)        
          ENDDO
 
 C******************************************************************
@@ -330,7 +331,7 @@ C***  Bandwidth XMAXBROAD is only calculated for the first MODEL:
      >                PHITAB(-NFDIMPHITAB, 1, NLPHITAB), 
      >                NFDIMPHITAB, DXMAX, LEVEL(NUP), LEVEL(LOW),
      >                BDD_VDOP, GRIEMPAR, VDOP, ALN, 
-     >                bHYDROGEN, TAUMAX, TAUMINBROAD)
+     >                bHYDROGEN, TAUMAX, TAUMINBROAD, XMAXLINL)
 
       RETURN
       END

@@ -4,26 +4,32 @@ C***  MAIN PROGRAM FORMAL  ****************************************************
 C*******************************************************************************
 C***  FORMAL INTEGRAL IN THE OBSERVERS FRAME, YIELDING EMERGENT FLUX PROFILES
 C*******************************************************************************
- 
+
+C***  LEVEL DISSOLUTION (OPTION DISSOLVED-LEVELS): BLEVELDISS, OCCPREP, WLEVLD, LDELEM
+      USE COMLEVELDISS
+
       IMPLICIT NONE
+C***  Functions of the level dissolution (see module COMLEVELDISS)
+      LOGICAL, EXTERNAL :: LDELEM
+      REAL, EXTERNAL :: WLEVLD
       character onechar*1
 
 C***  IRON: ADD GENERIC ION TO MAXATOM
-      INTEGER, PARAMETER :: MAXATOM =          26 
+      INTEGER, PARAMETER :: MAXATOM =             30 
 
-      INTEGER, PARAMETER :: MAXLAP  =           15000
-      INTEGER, PARAMETER :: MAXSUBL =            5500
-      INTEGER, PARAMETER :: MAXIND  = 22000 + MAXSUBL
-      INTEGER, PARAMETER :: MAXFEIND  =       1500 
-C***  NDIM = Number-of-original-levels + MAXSUBLevels (without 2*)
-      INTEGER, PARAMETER :: NDIM    =  1560 + MAXSUBL
+      INTEGER, PARAMETER :: MAXLAP  =          15000
+      INTEGER, PARAMETER :: MAXNSUBLINE  =     15000
+      INTEGER, PARAMETER :: MAXNSUBLEVEL =      5000
+      INTEGER, PARAMETER :: MAXIND  = 45000 + MAXNSUBLINE
+      INTEGER, PARAMETER :: MAXFEIND  =        10000 
+C***  NDIM = Number-of-original-levels + MAXNSUBLevel 
+      INTEGER, PARAMETER :: NDIM    =  2560 + MAXNSUBLEVEL
       INTEGER, PARAMETER :: NFLDIM  =          300000   
       INTEGER, PARAMETER :: NFODIM  =          250000   
       INTEGER, PARAMETER :: MAXMOD  =               2
       INTEGER, PARAMETER :: NFDIM   =    2*NDIM + 400 
       INTEGER, PARAMETER :: MAXKONT =         NFDIM/2 
-      INTEGER, PARAMETER :: MAXKODR =            NDIM 
-      INTEGER, PARAMETER :: NDDIM   =             100 
+      INTEGER, PARAMETER :: NDDIM   =            110
       INTEGER, PARAMETER :: NDADDIM =    2*NDDIM + 10 
       INTEGER, PARAMETER :: NPDIM   =             130 
       INTEGER, PARAMETER :: MAXXN   =            4000
@@ -33,7 +39,7 @@ C***  NDIM = Number-of-original-levels + MAXSUBLevels (without 2*)
       INTEGER, PARAMETER :: NPHIMAX =             500 
 
 C***  MAXIMUM ION CHARGE WHICH MAY OCCUR (SEE ALSO SUBR. GAUNTFF)
-      INTEGER, PARAMETER :: MAXION = 27 
+      INTEGER, PARAMETER :: MAXION = 31
       
 C***  IRON: COMMON BLOCK FOR IRON-SPECIFIC DATA
 C***  include "dimblock"
@@ -45,18 +51,18 @@ C***  ARRAYS FOR TREATMENT OF LINE OVERLAPS:
       REAL, DIMENSION(MAXLAP) :: XLAMLAP, DELXLAP 
       INTEGER, DIMENSION(MAXLAP) :: INDLAP, IPOINTERPHITAB
       REAL, DIMENSION(NDDIM,MAXLAP,MAXMOD) :: OPAL, ETAL 
-      REAL, DIMENSION(NDDIM,MAXLAP) :: OPALRAY, ETALRAY
+      REAL, DIMENSION(NDADDIM,MAXLAP) :: OPALRAY, ETALRAY
       REAL, DIMENSION(MAXXN,MAXLAP) :: OPALFIN, ETALFIN
       REAL, DIMENSION(MAXLAP,NDDIM,MAXMOD) :: AVOIGT, GRIEMPAR
 
 C***  ARRAYS FOR MULTIPLET HANDLING:
-      INTEGER, DIMENSION(MAXSUBL) :: NSUBLOW, NSUBNUP
+      INTEGER, DIMENSION(MAXNSUBLINE) :: NSUBLOW, NSUBNUP
 
 C***  HANDLING OF DIELECTRONIC RECOMBINATION / AUTOIONIZATION (SUBR. DATOM)
       INTEGER, PARAMETER :: MAXAUTO = 2850
       INTEGER, DIMENSION(MAXAUTO) :: LOWAUTO, IONAUTO, KRUDAUT
       REAL, DIMENSION(MAXAUTO) :: WAUTO, EAUTO, AAUTO
-      INTEGER, DIMENSION(MAXKODR) :: KODRNUP, KODRLOW
+      CHARACTER*10 LEVUPAUTO(MAXAUTO), LEVAUTO(MAXAUTO)
 
 C***  VECTORS FOR USE IN SUBR. ZONEINT
       REAL, DIMENSION(MAXXN) :: TAU, DTAU, WTAU, TAUC, DTAUC, WTAUC,
@@ -143,11 +149,13 @@ C***  Line profiles for pressure broadening
 C***  NLDIMPHITAB = max. number of H + He lines in one spectral range 
 C***  NFDIMPHITAB = max. number of frequency points in one half-profile 
       INTEGER, PARAMETER :: NLDIMPHITAB = 100
-      INTEGER, PARAMETER :: NFDIMPHITAB = 2000
+ccc enhanced wrh 25-Mar-2025      INTEGER, PARAMETER :: NFDIMPHITAB = 2000
+      INTEGER, PARAMETER :: NFDIMPHITAB = 3000
       REAL, DIMENSION 
      > (-NFDIMPHITAB:NFDIMPHITAB, NDDIM, NLDIMPHITAB,MAXMOD) :: PHITAB
       REAL, DIMENSION(2*NFDIMPHITAB+1) :: PHISCRATCH
-      REAL, DIMENSION(MAXLAP) :: XMAXLIN
+      REAL, DIMENSION(MAXLAP) :: XMAXLIN, ILINE_ACTIVE
+      REAL, DIMENSION(NDDIM,MAXLAP) :: XMAXLINL
       CHARACTER(132), DIMENSION(0:MAXSTRI) :: STRING1
       CHARACTER(100), DIMENSION(MAXMOD) :: MODHEAD
       CHARACTER(100) :: MODHEADT
@@ -172,7 +180,6 @@ C***  NFDIMPHITAB = max. number of frequency points in one half-profile
       LOGICAL :: BDD_VDOP, BPLOTVDOP, BPLOTVMIC, BMICROTURB
       INTEGER :: INDCUT, ND_MERGED, NP_MERGED
 
-C     abarnisk 04062004: BCALIBRATED ob profil kalibriert werden soll
       CHARACTER(8) :: FUNIT
 C***  IND_ORIGLEV(LEVEL) = index of "mother level" of multiplets 
 C***                       (identical for normal lines)      
@@ -221,7 +228,7 @@ C***  FROM PREPRAY -> OBSFRAM
       REAL BCOREL, DBDRL
 
 C***  Intersection points with secondmodel domain
-      REAL, DIMENSION(2, NPDIM, NPHIMAX) :: ZINTER
+      REAL, DIMENSION(4, NPDIM, NPHIMAX) :: ZINTER
 
 C***  To Store Feautrier Matrices ST(94*95,89)
       REAL, DIMENSION((NPDIM+1)*NPDIM,NDDIM) :: ST
@@ -250,6 +257,11 @@ ccc      REAL, DIMENSION(INDEXMAX) :: SIGMAFE, SIGMAFEUL, SIGNU3FE
      >           BAIRWAVELENGTHSET, BAIRWAVELENGTH, 
      >           bDDOPAFORMCMF, bDDFECONVOL, BVSINI_AT_RCOROT
 
+C***  LEVEL DISSOLUTION: OCCUPATION PROBABILITIES OF LOWER AND UPPER LEVEL
+      REAL :: ZZLD, WLOWLD, WNUPLD, BETAPRELD, ACORRLD, XCORRLD
+      REAL, DIMENSION(2) :: ENEUTLD
+      LOGICAL :: BLDLINE
+
       REAL :: VSINI, TAUMAX, XMAXMIN, DXMAX, VDOPFE,
      >        DXFE, XLAM0FE, VMAX, OSMIN, RMAX, XMAX, YMAX,
      >        XMAXBROAD, VSIDU, RANGEBLUE, VMAXDU,
@@ -258,17 +270,18 @@ ccc      REAL, DIMENSION(INDEXMAX) :: SIGMAFE, SIGMAFEUL, SIGNU3FE
      >        FREMAX, FREMIN, DUMMY, XCMFRED, XCMFBLUE, DXCMF, FNUEC,
      >        XLAMREF, DXOBS, FINCRI, BEGLAM, XOBS0, XO, PJPJ, 
      >        PWEIGHT, XLAM2, DISMO, FACLOG, FAC, CEMINT, EMINT, 
-     >        POPMIN, ATMEAN, XMUL, AMACHL, TAUMINBROAD
+     >        POPMIN, ATMEAN, XMUL, AMACHL, TAUMINBROAD, PI4, STEBOL,
+     >        XLUM1, XLUM2, XLOGL_COMBINED, THETA, WMOD1, WMOD2, XLSUN
       INTEGER LSOPA, LSDWL, LSPRO, IFIRST, IERR, IDUMMY,
      >        LPHISTA, LPHIEND, IMOD, JPFIRST, JPLAST, KANAL1, LINE,
-     >        LASTIND, LASTKDR, LASTFE, KWORDS, K,
+     >        LASTIND, LASTFE, KWORDS, K,
      >        L, N, I, J, NMOD, NATOM, NAUTO, LASTKON, NA, NDN, NFL,
      >        NSTRING, IDTERM, NLPHITAB, IVERSION, NPHIROT_DEFAULT,
      >        NBLINE, NMULTI, NBL, IND, LBREF, IRANGEBLUE, IRANGERED,
      >        LOW, NUP, INDREF, IWARNJ0, JP, NFOBS, IFOBR,
      >        LPHI, IRAY, LTOT, NSTRI, LASTSELF, IVDOPSTATUS,
      >        JPFIRST_ORIG, JPLAST_ORIG, LPHISTA_ORIG, LPHIEND_ORIG, 
-     >        NBFIRST, NBLAST 
+     >        NBFIRST, NBLAST, N_WITH_DRLEVELS, N_LINESKIP, NLINE_ACTIVE
 
       INTEGER, EXTERNAL :: IDX, ISRCHFLE, ISRCHFLT, ISRCHFGT, ISRCHFGE
      
@@ -297,6 +310,11 @@ C***  Initialize values (only DATA statements here!)
 C***  X-UNITS OF PLOT IN ANGSTROEM (ALTERNATIVELY: MICROMETER)
       DATA XUNIT / 'ANGSTROEM ' /
 
+C***  STEBOL = STEFAN-BOLTZMANN CONSTANT (CGS-UNITS)
+      DATA STEBOL / 5.6705E-5 /
+      DATA PI4 / 12.56637062 /
+      DATA XLSUN / 3.85E33 /  !Solar Luminosity [erg/s]
+
 C***  Link data to identify program version
       CHARACTER(30) :: LINK_DATE
       CHARACTER(10) :: LINK_USER
@@ -323,12 +341,13 @@ C***  DXMAX  = MAXIMUM CMF FREQUENCY STEP IN THE SCATTERING ZONE
 C***  TAUMINBROAD = MININUM TAU VALUE REQUIRED FOR EXTENDING THE 
 C***                BROADENING CALCULATION RANGE IN SUBR. BANDWIDTH
 C***  DEFAULT VALUES - MAY BE CHANGED BY INPUT OPTIONS!
-      TAUMAX = 7.0
+      TAUMAX = 10.0
       XMAXMIN = 3.5
       DXMAX  = 0.3
-      TAUMINBROAD = 0.01       !was 0.1 before Jan 2017 
+      TAUMINBROAD = 0.0001  !was 0.1 before Jan 2017, 0.01 before Mar 2025 
       MANIPOP_OPTIONS = ' '      
       NMOD = 1
+
 
 C***  Initialize "STRING COMMENT"
       FREQIN = ' '
@@ -363,12 +382,14 @@ C***  OPEN CARDS-FILE
      >            SIGMATHK, SEXPOK, EDGEK, NFIRST,
      >            NLAST, NAUTO, MAXAUTO, LOWAUTO, WAUTO, EAUTO, AAUTO,
      >            IONAUTO, KRUDAUT, KONTNUP, KONTLOW, LASTKON, MAXKONT,
-     >            IONGRND, KODRNUP, KODRLOW, LASTKDR, MAXKODR, KEYCBF,
+     >            IONGRND, KEYCBF,
 C***  IRON: ADDITIONAL PARAMETERS FOR IRON-GROUP LINE BLANKETING
      >            'FORMAL', INDEXMAX, NFEREADMAX, MAXFEIND,
      >             LASTFE, SIGMAFE, INDRB, INDRF,
      >             IFENUP, IFELOW, IFRBSTA, IFRBEND, FEDUMMY,
-     >             VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL)
+     >             VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL, 
+     >             LEVUPAUTO, LEVAUTO, N_WITH_DRLEVELS)
+
       BIRONLINES = BFEMODEL    ! Default as found in DATOM
     
 C***  KODATIND gives the Core Charge Number of an element
@@ -507,8 +528,8 @@ C***  spectral range is opened with a LINE, BLEND or RANGE option
 C***  If no more ranges requested, terminate the program
       IF (FIN) GOTO 20
 
-      XMAX = XMAXMIN   
-      
+      XMAX      = XMAXMIN
+      N_LINESKIP = 0
       IF (.NOT. BFEMODEL) BIRONLINES = .FALSE.
 
       WRITE (0,'(/,A)') '----------- Starting with range '//FREQIN
@@ -552,6 +573,8 @@ C***  VDOP_STRUCT must be REPEATED FOR THE SECOND MODE (different T)
      >   SYMBOL, VDOPFE, BMICROTURB, BIRONLINES,
      >   DD_VMIC(1,IMOD), TAURCONT, RADIUS(1,IMOD), EL_MIN,  
      >   DD_VMICDU(1,IMOD), bDDFECONVOL, IVDOPSTATUS)
+
+      XMAXBROAD = XMAX
 
 C***  Note for Multi-Model mode: all dimensionless frequencies
 C***  refer to VDOP of model 1
@@ -609,7 +632,7 @@ C***        used there
      >                       ND(IMOD), N)
 
 C***    Printout of Model Parameters (second model)
-        WRITE (*,'(2A)') 'SECOND MODEL READ FROM ', 
+        WRITE (*,'(/,2A)') 'SECOND MODEL READ FROM ', 
      >      SECONDMODEL_PATH(:IDX(SECONDMODEL_PATH))
         WRITE (*,'(2A)') 'MODHEAD=', MODHEAD(IMOD)
         CALL PRI_PAR (TEFF(IMOD), RSTAR(IMOD), 
@@ -629,6 +652,8 @@ C***    This is repeated here for the SECOND MODEL (different T(r)!)
 
 C***     VDOP should not be overwritten by SECOND MODEL
          VDOP = VDOP_FIRSTMOD 
+
+         XMAXBROAD = MAX (XMAXBROAD, XMAX)
       ENDIF
 C***  End of preparations in case of SECONDMODEL *******************
 
@@ -678,7 +703,7 @@ C*******************************************************************
      >                XLAM, NBLINE, MAXLAP, MAXIND, MAXATOM, 
      >                LEVEL, WEIGHT, EINST, NDIM, POPNUM,
      >                T, ND, NOM, NCHARG, EION, ENTOT, RNE,
-     >                MAXSUBL, NSUBLOW, NSUBNUP, BROAD, 
+     >                MAXNSUBLEVEL, MAXNSUBLINE, NSUBLOW, NSUBNUP, BROAD, 
      >                LINPRO, AVOIGT, NMOD, NDDIM, MAXMOD, DENSCON, 
      >                MAINQN, MULTIIND, 
      >                NMULTI, DD_VDOP, NATOM,
@@ -737,14 +762,11 @@ C*      the definition of FREMIN, FREMAX would be missing
         GOTO 10
       ENDIF
 
-C***  To each line will be assigned the CMF bandwidth that must be
-C***  covered; this will be done in Subr. STARKBROAD -> BANDWIDTH
-C***  and stored in the vector XMAXLIN
-C***  XMAXBOAD is initialzed here and might be incremented in BANDWIDTH
-      XMAXBROAD = XMAX
+
 
 C***  LOOP OVER DETECTED AND ALL BLENDING LINES  -----------------------
       DO 25 NBL=1,NBLINE
+
         IND=INDLAP(NBL)
         LOW=INDLOW(IND)
         NUP=INDNUP(IND)
@@ -753,14 +775,41 @@ C***    IND_ELLINE(LEVEL) gives corresponding element index = NA.
         IND_ELLINE(NBL) = NOM(LOW)
         NA = NOM(LOW)
         XLAP=XLAMLAP(NBL)
+
 C***    Initialize bandwidth of all lines to XMAX for the case that
 C***    STARKBROAD is not called (no broadening requested)
         XMAXLIN(NBL) = XMAX
+        DO L=1, NDDIM
+           XMAXLINL(L,NBL) = XMAX
+        ENDDO
         DO IMOD=1, NMOD
           CALL LIOP (EINST(NUP,LOW), WEIGHT(LOW), WEIGHT(NUP), LOW,NUP,
      >               ND(IMOD), XLAP, ENTOT(1,IMOD), POPNUM(1,1,IMOD),
      >               RSTAR(IMOD), OPAL(1,NBL,IMOD), ETAL(1,NBL,IMOD),
      >               VDOP)
+C***      LEVEL DISSOLUTION: ONLY THE UNDISSOLVED FRACTIONS OF BOTH LEVELS
+C***      CONTRIBUTE TO THE LINE (HHL94); the transitions into the
+C***      dissolved part of the upper level are accounted for in COOP
+C***      (only for the elements selected for level dissolution)
+          BLDLINE = BLEVELDISS
+          IF (BLDLINE) BLDLINE = LDELEM(NOM(LOW), KODAT, MAXATOM)
+          IF (BLDLINE) THEN
+            ZZLD = FLOAT(NCHARG(LOW)+1)
+            DO L=1, ND(IMOD)
+C***          electron density in the clumps
+              CALL OCCPREP (RNE(L,IMOD)*ENTOT(L,IMOD)*DENSCON(L,IMOD),
+     >                      T(L,IMOD), BETAPRELD, ACORRLD, XCORRLD)
+              CALL LDNEUT (L, ND(IMOD), N, POPNUM(1,1,IMOD), 
+     >                     ENTOT(L,IMOD)*DENSCON(L,IMOD), NOM, NCHARG,
+     >                     KODAT, MAXATOM, ENEUTLD)
+              WLOWLD = WLEVLD (EION(LOW)-ELEVEL(LOW), ZZLD, 
+     >                         BETAPRELD, ACORRLD, XCORRLD, ENEUTLD)
+              WNUPLD = WLEVLD (EION(NUP)-ELEVEL(NUP), ZZLD, 
+     >                         BETAPRELD, ACORRLD, XCORRLD, ENEUTLD)
+              OPAL(L,NBL,IMOD) = OPAL(L,NBL,IMOD) * WLOWLD * WNUPLD
+              ETAL(L,NBL,IMOD) = ETAL(L,NBL,IMOD) * WLOWLD * WNUPLD
+            ENDDO
+          ENDIF
         ENDDO
 
 
@@ -777,7 +826,7 @@ C***      Not accounting for clumping!
 
 C***    CALL COOP AND BACKJC ONLY FOR THE USE OF OPA, ETA, THOMSON, XJCIND
 C***    IN THE ROUTINE PRIOPAL
-          CALL COOP (XLAP, ND, T(1,1), RNE(1,1),
+          CALL COOP (XLAM, ND, T(1,1), RNE(1,1),
      >               POPNUM(1,1,1), ENTOT(1,1), RSTAR(1),
      >               OPA(1,1), ETANOTH, THOMSON, IWARN, MAINPRO, 
      >               MAINLEV, NOM, KODAT,
@@ -796,7 +845,7 @@ C***    IN THE ROUTINE PRIOPAL
      >                    OPA(L,1) * THOMSON(L) * XJCIND(L)
   117     CONTINUE
 
-          CALL PRIOPAL(KARTE, XLAP, ND, 
+          CALL PRIOPAL(INDLAP(NBL), XLAP, ND, 
      >                   OPA(1,1), OPAL(1,NBL,1), 
      >                   ETA(1,1), ETAL(1,NBL,1),
      >                   RADIUS, JOBNUM(1), 
@@ -969,7 +1018,21 @@ C***           by subr. ROTATION_PREP
          CALL SECONDMODEL_PREP (ZINTER, NPHI, PGRID_MERGED, NP_MERGED, 
      >        NPDIM, NPHIMAX, PHIARR, PHIWEIGHT, PHI_VEC, 
      >        SECONDMODEL_LINE, 
-     >        JPFIRST, JPLAST, LPHISTA_ORIG, LPHIEND_ORIG)
+     >        JPFIRST, JPLAST, LPHISTA_ORIG, LPHIEND_ORIG, THETA)
+
+C***    Calculate and print combined luminosity (CONE only)
+        IF (THETA .GT. .0) THEN 
+           XLUM1 = PI4 * STEBOL * RSTAR(1)**2 * TEFF(1)**4 / XLSUN
+           XLUM2 = PI4 * STEBOL * RSTAR(2)**2 * TEFF(2)**4 / XLSUN
+           WMOD2 = COS(THETA)
+           WMOD1 = 1. - WMOD2
+           XLOGL_COMBINED = ALOG10(WMOD1*XLUM1+WMOD2*XLUM2)
+           WRITE (6,'(A,F7.3)') 
+     >      'Combined luminosity of both models: log L =', XLOGL_COMBINED
+           WRITE (6,'(A,F7.3,A,F7.3)') 
+     >      'as weighted mean from log L1 =', ALOG10(XLUM1), 
+     >      ' and log L2 =', ALOG10(XLUM2)
+        ENDIF
 
 C***  Test output in case of a single ray
          IF (JPFIRST == JPLAST .AND. LPHISTA_ORIG == LPHIEND_ORIG) THEN
@@ -988,14 +1051,20 @@ C*************************************************************
 C***  Line broadening preparation (if requested)
 C************************************************************************
       IF (BROAD) THEN 
+
          DO IMOD=1, NMOD
 C***        initialize counter for line-broadening profile table
-            NLPHITAB = 0
+C***        (separate PHITAB slice per model -> identical pointers)                                                                                                                                                                                      
+            NLPHITAB = 0   
             DO NBL=1, NBLINE
                IND=INDLAP(NBL)
                LOW=INDLOW(IND)
                NUP=INDNUP(IND)
                NA = NOM(LOW)
+C***           To each line will be assigned the CMF bandwidth that must be
+C***           covered; this will be done in Subr. STARKBROAD -> BANDWIDTH
+C***           and stored in the vector XMAXLIN
+               XMAX=XMAXMIN
                CALL STARKBROAD (KODATIND, NOM, 
      >          PHITAB(-NFDIMPHITAB,1,1,IMOD), 
      >          NFDIMPHITAB, NLDIMPHITAB, NLPHITAB,
@@ -1008,14 +1077,22 @@ C***        initialize counter for line-broadening profile table
      >          PATH_LEMKE_DAT, DD_VDOP(1,NA,IMOD), 
      >          DD_VDOPDU(1,NA,IMOD), 
      >          IND_ORIGLEV, BDD_VDOP, DD_VMICDU(1,IMOD), 
-     >          GRIEMPAR, TAUMAX, TAUMINBROAD, IMOD, MAXMOD, EINST, NDIM)
+     >          GRIEMPAR, TAUMAX, TAUMINBROAD, IMOD, MAXMOD, EINST, NDIM,
+     >          XMAXLINL(1,NBL))
 
-C***          Ensure XMAX covers maximum broadening  
-              XMAX = MAX(XMAX, XMAXBROAD)
+C***            XMAXBROAD must cover  maximum broadening  
+                XMAXBROAD = MAX (XMAXBROAD, XMAXLIN(NBL))
 
+C***          counter for too weak lines 
+               IF (XMAXLIN(NBL) .EQ. .0) N_LINESKIP = N_LINESKIP + 1
             ENDDO
          ENDDO
-       ENDIF
+      ENDIF
+
+C***  summary output
+      WRITE (0,'(A,I5,A,I5)') 'Too weak lines skipped: ',N_LINESKIP,
+     >    ' out of ', NBLINE, ' lines'
+
 C************************************************************************
 
 ccc   **** test output *****************************
@@ -1175,17 +1252,19 @@ C***         Loop over obsframe-frequencies  ************************
      >                RADIUS_MERGED, OPAL, ETAL, RRAY, OPARAY, ETARAY, 
      >                ETACRAY, OPALRAY, ETALRAY, NFLDIM, ZRAY, XCMF,
      >                NDADDIM, NBLINE, MAXLAP, REDIS, ETACK, ETACCK, OPACK, 
-     >                     XCMFRED, XCMFBLUE, DXCMF, BCORE, BCOREL, 
-     >                     DBDR, DBDRL, K, POROLENGTH, POROLENGTHRAY,
-     >                     RCOROT, VSIDU, DD_VDOPDU_RAY, DD_VDOPDU, NATOM, 
-     >                     NBFIRST, NBLAST, 
-     >                     MAXATOM, BVSINI_AT_RCOROT, NMOD, MAXMOD, 
-     >                     ZINTER(1,JP,LPHI), XMAX, DELXLAP)
+     >                XCMFRED, XCMFBLUE, DXCMF, BCORE, BCOREL, 
+     >                DBDR, DBDRL, K, POROLENGTH, POROLENGTHRAY,
+     >                RCOROT, VSIDU, DD_VDOPDU_RAY, DD_VDOPDU, NATOM, 
+     >                NBFIRST, NBLAST, 
+     >                MAXATOM, BVSINI_AT_RCOROT, NMOD, MAXMOD, 
+     >                ZINTER(1,JP,LPHI), XMAXBROAD, DELXLAP, XMAXLIN,
+     >                ILINE_ACTIVE, NLINE_ACTIVE)
+
 C***         If no p-integral is calculated (test case), omit
 C***         integration weight p*dp
              IF (JPFIRST .EQ. JPLAST) PWEIGHT = 1.
 
-             CALL OBSFRAM (LTOT, CORE, XMAX, XMAXLIN, 
+             CALL OBSFRAM (LTOT, CORE, XMAXBROAD, XMAXLIN, 
      >               EMINT, CEMINT, BCOREL, DBDRL,
      >               TAUMAX, PJPJ, ZFINE,  
      >               OPAFINE, OPAFC, OPALFIN, ETAFINE,
@@ -1202,10 +1281,10 @@ C***         integration weight p*dp
      >               RADIUS_MERGED, ND_MERGED, 
      >               DD_VDOPDU_RAY, NATOM, NBFIRST, NBLAST,
      >               IND_ELLINE, DD_VDOPDU_FINE_NORMFAC,
-     >               DD_VDOPDU_FINE_SQRD, 
-     >               DD_VDOPDU_FINE,
+     >               DD_VDOPDU_FINE_SQRD, DD_VDOPDU_FINE,
      >               GRIEMPAR, KODAT, VDOP, 
-     >               INDCUT, ZINTER(1,JP,LPHI), NMOD, MAXMOD, K)
+     >               INDCUT, ZINTER(1,JP,LPHI), NMOD, MAXMOD, K, 
+     >               ILINE_ACTIVE, NLINE_ACTIVE, XMAXLINL)
 
            PROFILEC(K)= PROFILEC(K) +  EMINT*PHIWEIGHT(LPHI,JP)*PWEIGHT
            CPROFILE(K)= CPROFILE(K) + CEMINT*PHIWEIGHT(LPHI,JP)*PWEIGHT
@@ -1268,7 +1347,7 @@ C***  (OPTION 'STRING') TO FILE 'PLOT' (KANAL = 1)
      >               .FALSE., FUNIT, NMOD, 
      >               LPHISTA, LPHIEND, NPHI,  
      >               XUNIT, .FALSE., BAIRWAVELENGTH, 
-     >               RSTAR(1), KODATIND, MAXATOM, NOM)
+     >               RSTAR(1), KODATIND, MAXATOM, NOM, XMAXLIN)
       ENDIF
       
       IF (BCONT) THEN 
@@ -1283,7 +1362,7 @@ C***  (OPTION 'STRING') TO FILE 'PLOT' (KANAL = 1)
      >          BCONT, FUNIT, NMOD, 
      >          LPHISTA, LPHIEND, NPHI, 
      >          XUNIT, BCALIBRATED, BAIRWAVELENGTH,
-     >          RSTAR(1), KODATIND, MAXATOM, NOM)
+     >          RSTAR(1), KODATIND, MAXATOM, NOM, XMAXLIN)
       ENDIF
 C***    Plotten des kompletten, nichtrektifizierten spektrums
       IF (BCALIBRATED) THEN
@@ -1299,7 +1378,7 @@ C***    Plotten des kompletten, nichtrektifizierten spektrums
      >         .TRUE., FUNIT, NMOD, 
      >         LPHISTA, LPHIEND, NPHI, 
      >         XUNIT, BCALIBRATED, BAIRWAVELENGTH,
-     >         RSTAR(1), KODATIND, MAXATOM, NOM)
+     >         RSTAR(1), KODATIND, MAXATOM, NOM, XMAXLIN)
       ENDIF
       
 
@@ -1317,7 +1396,7 @@ C***  PRINTOUT OF PROFILE TABLE ONLY WHEN NOT "DWL" MODE ACTIVE
      >         XOBS0, DXOBS, JOBNUM(1),
      >         VSINI, MODHEAD(1), DLAM, LSPRO, IFIRST,
      >         NPHI, LPHISTA, LPHIEND,
-     >         DXMAX, TAUMAX, XMAX, TAUMINBROAD, JPFIRST, JPLAST, 
+     >         DXMAX, TAUMAX, XMAXMIN, TAUMINBROAD, JPFIRST, JPLAST, 
      >         PGRID_MERGED,  
      >         PWEIGHT, ELEVEL, NDIM, INDNUP, INDLOW,
      >         LASTIND, INDLAP, MAXLAP, FREMAX, FREMIN,
@@ -1329,14 +1408,14 @@ C***  PRINTOUT OF PROFILE TABLE ONLY WHEN NOT "DWL" MODE ACTIVE
      >         SPZ2,MANIPOP_OPTIONS,ND, 
      >         MULTIIND, NMULTI, BAIRWAVELENGTH, MAXSPZ, RCOROT,
      >         BDD_VDOP, DD_VDOP_LINE, BMICROTURB, EL_MIN, 
-     >         IVDOPSTATUS, BVSINI_AT_RCOROT)
+     >         IVDOPSTATUS, BVSINI_AT_RCOROT, XMAXLIN)
       ENDIF
 
       IF (BPLOTVDOP) THEN
         CALL PLOTVDOP (RADIUS, TAURCONT, VELO, DD_VDOP, 
      >                 ND, NATOM, BPLOTVDOP, SYMBOL, BMICROTURB,
      >                 DD_VMIC, DD_VDOP_LINE, VDOPPLOT_LINE, MODHEAD(1),
-     >                 BIRONLINES)
+     >                 BIRONLINES, NDDIM)
       ENDIF
 
       IF (BLIMB) 
@@ -1386,6 +1465,12 @@ C***  CLOSE THE CARDS-FILE
 
 C***  CLOSE THE FILE for plots of the wind-rotation geometry grid 
       CLOSE (65)
+
+C***  Close the LEMKE data file if opended in READ_H_STARKDATA
+      CLOSE (80)
+
+C***  Close the VCSSB data file if opended in STARKHEIIPREP
+      CLOSE (13)
 
       CALL JSYMSET ('G0', '0')
 

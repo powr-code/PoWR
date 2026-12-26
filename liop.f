@@ -9,9 +9,18 @@ C***  GIVEN QUANTITIES : EINST = EINSTEIN COEFFICIENT A(UP-LOW)  (PER SECOND)
 C***                     WEIGHTI, WEIGHTJ = STATISTICAL WEIGHTS (UP, LOW)
 C***                     POPNUM(L,J) = RELATIVE POPULATION NUMBERS
 C***                     ENTOT(L) = TOTAL NUMBER DENSITY
+C***                     I = LOW,  J = UP
+C***  called from:
+C***       COLI -> CHECK_LINES -> LIOP
+C***      STEAL -> LINPOP -> LCORE -> LIOP
+C***      STEAL -> LINPOP -> COMA -> SETXJL -> LIOP
+C***      STEAL -> LINPOP -> COMA -> SETXJLCF -> LIOP
+C***      STEAL -> LINPOP -> COMA -> SETXJFINE -> LIOP
+C***     FORMAL -> LIOP
 C***********************************************************************
  
       DIMENSION ENTOT(ND),OPAL(ND),ETAL(ND),POPNUM(ND,1)
+      REAL :: ENI, ENJ, VDOP
 
 C***  C2 = 2 * H * C     ( CGS UNITS )
       DATA C2 / 3.9724E-16 /

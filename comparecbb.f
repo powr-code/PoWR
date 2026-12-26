@@ -8,7 +8,7 @@ C*******************************************************************************
 
 C***  SET ARRAY DIMENSION PARAMETERS
 C***  IRON: ADD GENERIC ION TO MAXATOM
-      PARAMETER ( MAXATOM =          26 )
+      PARAMETER ( MAXATOM =          30 )
       PARAMETER ( NDIM    =        2560 )
       PARAMETER ( MAXAUTO =        2400 )
       PARAMETER ( MAXIND  =       45000 )
@@ -19,7 +19,7 @@ C***  IRON: ADD GENERIC ION TO MAXATOM
       PARAMETER ( MAXXDAT =          11 )
 
 C***  MAXIMUM ION CHARGE WHICH MAY OCCUR (SEE ALSO SUBR. GAUNTFF)
-      PARAMETER ( MAXION = 17 )
+      PARAMETER ( MAXION = 31 )
 
       PARAMETER ( NDIMP2  = NDIM + 2 )
       PARAMETER ( NFDIM   = 2*NDIM + 120 )
@@ -76,8 +76,8 @@ C*** untested!! Changes of DATOM, see PoWR-Memo 20230802.txt
 
 C***  IRON: COMMON BLOCK FOR IRON-SPECIFIC DATA
 C      INTEGER, PARAMETER :: INDEXMAX = 1E7, NFEREADMAX = 3E5    !std
-      INTEGER, PARAMETER :: INDEXMAX = 4E7, NFEREADMAX = 5E5     !vd20
-C      INTEGER, PARAMETER :: INDEXMAX = 1E8, NFEREADMAX = 6E5     !xxl
+C      INTEGER, PARAMETER :: INDEXMAX = 4E7, NFEREADMAX = 5E5     !vd20
+      INTEGER, PARAMETER :: INDEXMAX = 1E8, NFEREADMAX = 6E5     !xxl
 
       PARAMETER ( MAXFEIND  =       1500 ) 
       COMMON /IRON/ INDRB(MAXFEIND), INDRF(MAXFEIND),

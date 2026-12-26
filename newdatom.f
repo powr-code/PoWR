@@ -11,13 +11,13 @@ C***  are to be included.
 C***
 C**********************************************************************
       PARAMETER (NDIM=1000) !Maximale Zahl der Levels
-      PARAMETER (MAXION=20)
+      PARAMETER (MAXION=31)
       CHARACTER LEVEL(NDIM, MAXION)*10
       CHARACTER ZEILE*80, NAMEION*5(MAXION), FILENAME*255 
       CHARACTER ELEMENT*2 !Elementsymbol
       CHARACTER IONDEGREE(MAXION)*10 !vorkommende Ionen
       CHARACTER HIGHESTION*10, ROMAN(20)*5
-      CHARACTER ACTPAR*20, ACTPARION*20
+      CHARACTER ACTPAR*20, ACTPARION*20, ACTPAR2*20
       CHARACTER ATOM*80
       CHARACTER DEGREE*20
       LOGICAL DRTRANSITGLOBAL, KSHELLGLOBAL, DRTRANSITELEM, KSHELLELEM
@@ -31,8 +31,7 @@ C**********************************************************************
       DIMENSION LEVELCOUNT(MAXION) 
       CHARACTER PATHSAVE*255
       CHARACTER PATH(MAXION)*255
-      INTEGER LOW
-      INTEGER NUP
+      LOGICAL BTRUEAUTOLEV
       CHARACTER FEHLERZEILE(MAXION)*80
 
 C***  Link data to identify program version
@@ -63,11 +62,14 @@ C     Einlesen des Steuerfiles
       
 C     Gesamtes Steuerfile als Kommentar oben drueber schreiben, d.h.
 C     einlesen und ausgeben
-      CALL DATE(CDATE)
-      CALL TIME(CTIME)
+ccc      CALL DATE(CDATE)
+ccc      CALL TIME(CTIME)
+      CALL DATE_AND_TIME (DATE=CDATE, TIME=CTIME)
+
       WRITE (99,'(A)') 
-     > '* This DATOM-FILE has been created at ' // CDATE 
-     >                  // '' // CTIME
+     > '* This DATOM-FILE has been created at ' //
+     >     CDATE(1:4) // '/' // CDATE(5:6) // '/' // CDATE(7:8) // ' ' 
+     >  // CTIME(1:2) // ':' // CTIME(3:4) // ':' // CTIME(5:6)  
       WRITE (99,'(A)') '* with the program NEWDATOM' 
       WRITE (99,'(A)') '*'
       WRITE (99,'(A)') '* NEWDATOM_INPUT was'       
@@ -83,9 +85,8 @@ C     einlesen und ausgeben
       
 C     Defaults 
       DRTRANSITGLOBAL = .FALSE.
+      BTRUEAUTOLEV = .TRUE.
       KSHELLGLOBAL = .TRUE.
-      
-
       
 C     Schleife fuer die Elemente    
       DO 
@@ -102,6 +103,12 @@ C      Hier wird DRTRANSIT global fuer alle Ionen der folgenden
 C       Elemente angeschaltet  
        ELSEIF (ACTPAR .EQ. 'DRTRANSIT') THEN 
         DRTRANSITGLOBAL = .TRUE. 
+C       Test for second parameter to include levels below threshold
+        CALL SARGC (ZEILE, NARG)
+        IF (NARG .GT. 1) THEN
+           CALL SARGV(ZEILE,2,ACTPAR2) 
+           IF (ACTPAR2(:11) .EQ. 'INCLUDE_NEG') BTRUEAUTOLEV=.FALSE.
+        ENDIF
 
 C      Hier wird DRTRANSIT global fuer alle Ionen der folgenden 
 C       Elemente abgeschaltet  
@@ -298,7 +305,7 @@ C      und werden hier uebergeben
 
     2      CALL NEWDATOMION (ELEMENT,NION,IONDEGREE,
      >          PATH,DRTRANSIT,NLEVEL,LEVEL,NDIM,MAXION, 
-     >          LEVELCOUNT, FEHLERZEILE, KSHELL)
+     >          LEVELCOUNT, FEHLERZEILE, KSHELL, BTRUEAUTOLEV)
          
           END IF !Element finished
                  

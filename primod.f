@@ -1,8 +1,7 @@
       SUBROUTINE PRIMOD (ND,RADIUS,INCRIT,ENTOT,T,VELO,GRADI,NP,OLDTEMP,
-     >          MODHEAD,JOBNUM,MODOLD,JOBNOLD,TTABLE,TAUROSS,R23,
-     >          TEFFOLD, THIN, ITTAU, MAXITTAU, RCON, BTWOT, MODOLD2, 
-     >          JOBNOLD2, TFAC, BETA, VPAR1, VPAR2, DENSCON, BETA2,
-     >          BETA2FRACTION, HSCALE, bNoDetails,bStartCall, VTURB)
+     >          MODHEAD,JOBNUM,MODOLD,JOBNOLD, TAUROSS, R23,
+     >          TEFFOLD, ITTAU, MAXITTAU, BTWOT, MODOLD2, 
+     >          JOBNOLD2, TFAC, DENSCON, bNoDetails,bStartCall)
 C*******************************************************************************
 C***  PRINTOUT OF THE DEPTH-DEPENDENT MODEL SPECIFICATIONS
 C***  CALLED FROM WRSTART, STEAL
@@ -13,15 +12,12 @@ C*******************************************************************************
       REAL, DIMENSION(ND), INTENT(IN) :: 
      >      RADIUS, ENTOT, T, VELO, GRADI, TAUROSS, DENSCON
       REAL, INTENT(IN) :: 
-     >      RCON, BETA, VPAR1, VPAR2, BETA2, BETA2FRACTION, HSCALE,
-     >      R23, TEFFOLD, TFAC, VTURB
+     >      R23, TEFFOLD, TFAC
       INTEGER, INTENT(IN) ::
      >      ND, NP, JOBNUM, JOBNOLD, JOBNOLD2, ITTAU, MAXITTAU
       LOGICAL, INTENT(IN) ::
      >      OLDTEMP,
-     >      TTABLE,
      >      BTWOT,
-     >      THIN,         !THIN-Wind option set
      >      bNoDetails,   !Do not print table with values for all depth points
      >      bStartCall    !if false, informations only known by WRSTART are skipped
       CHARACTER(8), DIMENSION(ND), INTENT(IN) :: 
@@ -32,6 +28,7 @@ C*******************************************************************************
       COMMON /COMTEFF/ TEFF,TMIN,TMODIFY,SPHERIC
 
       REAL :: RL1, RL2, DENS, TEFF, TMIN, TMODIFY
+      REAL, EXTERNAL :: WRVEL
       INTEGER :: L
       LOGICAL :: SPHERIC
       CHARACTER(40) :: MESSAGE
@@ -77,10 +74,6 @@ C**********************************************************************
       PRINT 9, R23
     9 FORMAT (' RADIUS WHERE TAU-ROSSELAND = 2/3: R23 =',F7.3)
 
-
-C***  MESSAGES CONCERNING THE TEMPERATURE STRUCTURE
-      IF (TTABLE) PRINT *,'TEMPERATURE STRUCTURE FROM TABLE INPUT'
-
       IF (bStartCall .AND. SPHERIC) PRINT 7,TEFF
     7 FORMAT (' TEMPERATURE STRUCTURE AS FOR A SPHERICAL, ',
      $   'GREY LTE ATMOSPHERE (APPROXIMATELY) WITH TEFF=',F7.0)
@@ -116,8 +109,7 @@ C***  MESSAGES CONCERNING THE TEMPERATURE STRUCTURE
       IF (OLDTEMP .AND.  TEFF .NE. TEFFOLD) PRINT 12, TEFF, TEFFOLD
    12 FORMAT (' ... SCALED WITH TEFF (NEW/OLD) =', F7.0, ' / ', F7.0)
 
-      IF (bStartCall .AND.
-     >      .NOT. TTABLE .AND. .NOT. SPHERIC .AND. .NOT. OLDTEMP)
+      IF (bStartCall .AND. .NOT. SPHERIC .AND. .NOT. OLDTEMP)
      $   PRINT 8,TEFF
     8    FORMAT (' TEMPERATURE STRUCTURE AS FOR A ',
      $           'PLANE-PARALLEL, GREY LTE ATMOSPHERE WITH TEFF=',F7.0)
@@ -128,27 +120,8 @@ C***  MESSAGES CONCERNING THE TEMPERATURE STRUCTURE
       IF (TMIN .GT. .0) PRINT 10, TMIN
    10 FORMAT (' MINIMUM TEMPERATURE SPECIFIED: TMIN=',F7.0)
 
-
-
-C***  MESSAGES CONCERNING THE VELOCITY FIELD 
-      IF (RCON == 1.) THEN
-         PRINT *, 'VELOCITY FIELD: NO HYDROSTATIC DOMAIN ENCOUNTERED'
-      ELSE 
-         PRINT '(2A,G10.3,A,1PG12.3,A)', 
-     >         ' VELOCITY FIELD: HYDROSTATIC DOMAIN ',
-     >         'BELOW RADIUS RCON = 1 + ', RCON-1. , '  (HSCALE = ',
-     >         HSCALE,')'
-         IF (THIN) PRINT *,'HYDROSTATIC EQ. WITH TEMPERATURE',
-     >                     '-DEPENDENT SCALE HEIGHT IS USED'
-         IF (VTURB .GT. .0) PRINT '(A, F6.1)',
-     >      ' TURBULENCE PRESSURE TAKEN INTO ACCOUNT, VTURB=', VTURB
-         ENDIF
-      IF (BETA .GT. .0) PRINT '(A,F4.1,A,3PG12.6,A,1PG12.3)',
-     >  ' OUTER PART: BETA=', BETA, ' LAW, VPAR1=', VPAR1
-     >  ,' , VPAR2=', VPAR2
-      IF (BETA2FRACTION .GT. .0) PRINT '(13X,A,F4.2,A,F5.2)',
-     >  '2-BETA-LAW:  BETA2FRACTION=', BETA2FRACTION,
-     >    '  BETA2=', BETA2
+C***  MESSAGES CONCERNING THE VELOCITY FIELD:
+C***   NOW PRINTED FROM A SEPARATE SUBROUTINE PRINT_VELOINFO 
 
       IF (ITTAU .GT. 1) THEN
        IF (ITTAU .LT. MAXITTAU) THEN

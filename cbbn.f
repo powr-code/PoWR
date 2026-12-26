@@ -183,7 +183,7 @@ C                               ====
           ELSE
 C***  NO/UNKNOWN KEYWORD 'KEYCBB' DECODED
               CALL REMARK (' N III: WRONG KEYWORD KEYCBB ')
-              STOP 'ERROR'
+              GOTO 999
           ENDIF
  
 C***  N IV  ************************************************************
@@ -236,6 +236,15 @@ C***  N VI  ************************************************************
       ENDIF
  
    99 CONTINUE
-
       RETURN
+
+C***  ERROR exit
+  999 WRITE (0,*) '*** ERROR DETAILS'
+      WRITE (0,'(A, I7)') 'IND =', IND
+      WRITE (0,'(A, I7)') 'LOW =', LOW
+      WRITE (0,'(A, I7)') 'NUP =', NUP
+      WRITE (0,'(A, A )') 'KEY =', KEYCBB(IND)
+      STOP '*** FATAL ERROR detected in subr. CBBN'
+
+
       END

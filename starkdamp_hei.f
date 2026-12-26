@@ -10,7 +10,7 @@ C ***
 C ***   T       > R	Temperature [K]
 C ***   XNE     > R	Electron density [cm**-3]
 C ***   K       > I	Line index, see below
-C ***   XLAM    > R	Central wavelength of line [Å]
+C ***   XLAM    > R	Central wavelength of line [A]
 C ***
 C ***   Modifications:
 C ***

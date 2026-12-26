@@ -1,6 +1,6 @@
       SUBROUTINE CCORE (WCHARM,NF,GAMMAC,DELTAC,IPRICC,MODHEAD,JOBNUM,
-     $      SCOLD,RADIUS,XLAMBDA,ND,T,RNE,POP1,ENTOT,RSTAR,
-     $      OPA,ETA,THOMSON,IWARN,MAINPRO,MAINLEV,NOM,
+     $      SCOLD,RADIUS,XLAMBDA,ND,T,RNE,POP1,ENTOT,
+     $      RSTAR,OPA,ETA,THOMSON,IWARN,MAINPRO,MAINLEV,NOM,
      $      NDIM,N,LEVEL,NCHARG,WEIGHT,ELEVEL,EION,EINST,SIGMAKI,
      $      MAXATOM,SIGMATHK,SEXPOK,EDGEK,KODAT,XDATA,
      $      KONTNUP,KONTLOW,LASTKON, FILLFAC, WJC, OPC, WJCMIN,
@@ -19,20 +19,25 @@ C***  This does not affect SCOLD, as the scaling factor cancels out
 C*******************************************************************************
  
       DIMENSION WCHARM(ND,NF),SCOLD(NF,ND), WJC(ND,NF)
-      DIMENSION RADIUS(ND),OPA(ND),ETA(ND),THOMSON(ND),XLAMBDA(NF)
+      DIMENSION RADIUS(ND),OPA(ND),ETA(ND),THOMSON(ND),FILLFAC(ND)
+      DIMENSION XLAMBDA(NF)
       CHARACTER*8 VERSION, OPC
       LOGICAL BPLOCC
 
 C***  VALID VERSIONS: 'LOCAL', 'GLOBAL', 'OAB'
       VERSION = 'LOCAL'
-      IF (DELTAC .LT. .0) VERSION='OAB'
+      IF (DELTAC .LT. .0 .OR. OPC .EQ. 'OAB') THEN 
+         VERSION='OAB'
+      ELSE
+         IF (OPC(1:4) .EQ. 'NONE') OPC = 'LOCAL'
+      ENDIF
  
       IF (OPC(1:7) .EQ. 'DIAGTAU') THEN
         VERSION = 'DIAGTAU'
       ELSE IF (OPC(1:4) .EQ. 'DIAG') THEN
         VERSION = 'DIAG'
       ENDIF
-      write (0,*) 'VERSION=', VERSION
+cccc      write (0,*) 'CCORE: VERSION=', VERSION
 
 C***  LOOP OVER ALL CONTINUUM FREQUENCIES  *************************************
       DO 4 K=1,NF
@@ -47,8 +52,8 @@ C***  LOOP OVER ALL CONTINUUM FREQUENCIES  *************************************
      $           KONTNUP,KONTLOW,LASTKON,XDATA)                  
  
       DO L=1, ND
-        OPA(L) = OPA(L) * FILLFAC
-        ETA(L) = ETA(L) * FILLFAC
+        OPA(L) = OPA(L) * FILLFAC(L)
+        ETA(L) = ETA(L) * FILLFAC(L)
       ENDDO
 
 C***  BRANCH FOR  GAMMAC .EQ. .0  -----------------

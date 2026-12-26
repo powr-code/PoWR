@@ -1,20 +1,19 @@
       SUBROUTINE DECSTE (                                                   !Parameter count
      >     LSRAT,LSPOP,JOBMAX,EPSILON,REDUCE,IHIST,                         !6
      >     IFRRA, ITORA, IPRICC, IPRILC, LSEXPO, LSTAU, IFLUX,              !13
-     >     IDAT, LEVELPL, MAXSETS, NPLOT, NDIM, NEWWRC, LASTIND,            !20
+     >     IDAT, LEVELPL, MAXSETS, NPLOT, NDIM, NEWWRC, 
      >     NGAMC,NGAMR,NGAML,NGAMD,AGAMC,AGAMR,AGAML,AGAMD,DELTAC,          !29
-     >     LINE, MAXIND, TPLOT, TPLOTOPT, JOBNUM, NOEXTRAP, MODHIST,        !36
+     >     TPLOT, TPLOTOPT, JOBNUM, NOEXTRAP, MODHIST,        !36
      >     STHLP,NODATOM,NSCHAR,NOLAP,ITBR,ITMAX,OLDSTART,COMPO,            !44
      >     ELEMENT,SYMBOL,NATOM,NATOUT,BRRESET,                             !49
-     >     DRNORUD,NOPOP, BAUTO, BAUTO_ABORT, SMALLPOP, POPMIN,             !55
+     >     DRLINES_CARD,NOPOP, BAUTO, BAUTO_ABORT, SMALLPOP, POPMIN,             !55
      >     BINBOX, POPRANG,                                                 !57
-     >     COREX, BCOREX, VPLOT, BUNLU, UNLUTECLINE, BPRIUNLU,              !63
+     >     COREX, BCOREX, VPLOT, GPLOT, BUNLU, UNLUTECLINE, BPRIUNLU,              !63
      >     ND, IPRINTZERORATES, PRILEVRA,                                   !66
      >     LEVELPLDEP, NPLOTDEP,                                            !68
      >     BITCONT, bTDIFFUS, BPGAHIST, AG, BAG, BPGAHISTE,                 !74
      >     PLOTOPT, MAXPLOTOPT, NPLOTOPT, OPC, BTALTER,                     !79
      >     BPLOCC, LPLOCC, KPLOCC, BRUDZERO,                                !83
-     >     NLINE, LINEINDEX,                                                !85
      >     BXJLAPPNEW, BXJCAPPNEW, BNEWOPER, IPLOT_XJLAPP, IPLOT_XJCAPP,    !90
      >     LPLOT_XJCAPP, NITER_PLOT_JAPP, BPLOTAPP, BNEWTONRESET,           !94
      >     XLAM_FINE_START, XLAM_FINE_END, BTRACE_POPNUM,                   !97
@@ -29,24 +28,27 @@
      >     bFULLHYDROSTAT, bGAMMARADMEAN, GEDDreduce, iZRType, iAMT,        !140
      >     CLUMP_SEP, MacroCard, OPALINE_SCALE, NBACKUP, GEFFKEY, bUCPP,    !146
      >     FLUXEPS, HYSTACC, IHSSTATUS, bNoFeTCORR, bUseTWOPNT,             !151
-     >     bRELSCHARMERACC)     
+     >     iALOentry, bLAMAPPCOLI, bALOTri, ALOMIN, OPL,
+     >     bRELSCHARMERACC, DELAYED_XRAY)     
 C*******************************************************************************
 C***  DECODING INPUT OPTIONS FOR MAIN PROGRAM "STEAL"
 C*******************************************************************************
 
       IMPLICIT NONE
 
-      INTEGER :: I, J, IN, MAXIND, MAXPLOTOPT, MAXSETS, NDIM, ND,
+      INTEGER :: I, J, IN, MAXPLOTOPT, MAXSETS, NDIM, ND,
      >           NA, NATOM, NATOUT, ITBR, NLINE, IPRINTZERORATES, NPAR,
-     >           IND, IND1, IND2, LASTIND, ISTART, IERR, IHSSTATUS,
+     >           IND, ISTART, IERR, IHSSTATUS, IPAR, 
      >           LSTAU, LSRAT, LSPOP, LSEXPO,
      >           IHIST, IFLUX, IDAT, IPRICC, IPRILC,
      >           JOBNUM, JOBMAX, NPLOT, NPLOTDEP, NPLOTOPT,
      >           NEWWRC, NSCHAR, ITMAX, MASSORIGIN, NKONV_THRESH,
      >           IDX, LPLOCC, KPLOCC, IFRRA, ITORA,
      >           MGC, MGR, MGL, MGD, MFORM, iAMT,
-     >           DELTAC, NITER_PLOT_JAPP, iBLOCKINVERSION, iZRType,
+     >           NITER_PLOT_JAPP, iBLOCKINVERSION, iZRType,
      >           IPLOT_XJLAPP, IPLOT_XJCAPP, LPLOT_XJCAPP, NBACKUP
+
+      INTEGER, INTENT(IN) :: iALOentry
 
       !INTEGER :: IFIX   !IFIX(x) ist ein Alias von INT(x) : konvertiert Real in Integer
 
@@ -60,11 +62,11 @@ C*******************************************************************************
       CHARACTER(10), DIMENSION(NATOM) :: ELEMENT
       CHARACTER(2), DIMENSION(NATOM) :: SYMBOL
       CHARACTER(10) :: PRILEVRA
-      CHARACTER(8) :: OPC, GEFFKEY
+      CHARACTER(8) :: OPC, GEFFKEY, OPL
       CHARACTER(2) :: WRTYPE
       CHARACTER(40) :: CURPAR
       CHARACTER(100) :: MODHEAD, HEADLINE
-
+      CHARACTER*80  DRLINES_CARD
       REAL, DIMENSION(10) :: AGAMC,AGAMR,AGAML,AGAMD
       REAL, DIMENSION(7) :: AG
       REAL, DIMENSION(2), INTENT(OUT) :: TauCorLimits
@@ -74,24 +76,23 @@ C*******************************************************************************
 
 
       LOGICAL NOEXTRAP, TPLTAU, STHLP, NODATOM, NOLAP, OLDSTART,
-     >        COMPO, DRNORUD, NOPOP, BAUTO, BAUTO_ABORT, NEWATOM,
+     >        COMPO, NOPOP, BAUTO, BAUTO_ABORT, NEWATOM,
      >        BCOREX, BUNLU, BPRIUNLU, bUCPP, bNoFeTCORR
       LOGICAL BRUDZERO, bUseTWOPNT, bRELSCHARMERACC
       LOGICAL BITCONT, bTDIFFUS, BPGAHIST, BAG, BPGAHISTE, BNEWTONRESET
-      LOGICAL RMAX_IN_RSUN
+      LOGICAL RMAX_IN_RSUN, DELAYED_XRAY, bALOTri, bLAMAPPCOLI
       REAL :: RSTAR, RMAX, DENSCON_FIX, XL, XLC, XMSTAR, HYSTACC,
      >        EPSILON, REDUCE, Y0, BRRESET, COREX,
      >        YMAX, YMIN, XMAX, XMIN,
-     >        GAMMA, GAMMAC, GAMMAR, GAMMAL, GAMMAD, 
+     >        GAMMA, GAMMAC, GAMMAR, GAMMAL, GAMMAD, DELTAC,
      >        ANG, ANGC, ANGR, ANGL, ANGD,
      >        SMALLPOP, SMALLPOP2, POPMIN, POPRANG, WJCMIN,
      >        XLAM_FINE_START, XLAM_FINE_END, CLUMP_SEP, OPALINE_SCALE,
      >        tempREAL, ReduceTauCorrections, GEDDreduce, HYSTACCMIN
       REAL :: VFINAL, VMIN, VMINCAND, BETA, BETA2, BETA2FRACTION,
      >        VPAR1, VPAR2, VPAR1_2, VPAR2_2, RCON, HSCALE,
-     >        TAUMAX, TAUACC, GLOG, FQLIMIT, FLUXEPS
-      LOGICAL, DIMENSION(MAXIND) :: LINE
-      LOGICAL NOTEMP,TPLOT, BINBOX, VPLOT
+     >        TAUMAX, TAUACC, GLOG, FQLIMIT, FLUXEPS, ALOMIN
+      LOGICAL NOTEMP,TPLOT, BINBOX, VPLOT, GPLOT
       LOGICAL BPLOCC, BNUEFE
       LOGICAL BXJLAPPNEW, BXJCAPPNEW, BNEWOPER, BXJLAPPCORE,
      >        BPLOTAPP, BTRACE_POPNUM, BTALTER,
@@ -101,8 +102,6 @@ C*******************************************************************************
      >        bModHeadUpdate, bOLDVELO, bTauMaxSafe, 
      >        bFULLHYDROSTAT, bGAMMARADMEAN
       CHARACTER(80), DIMENSION(3) :: RadiusGridParameters           !contains all RADIUS-GRID CARDS (for subr. RGRID)
-
-      INTEGER, DIMENSION(MAXIND) :: LINEINDEX
 
       COMMON/VELPAR/ VFINAL,VMINCAND,BETA,VPAR1,VPAR2,RCON,HSCALE,
      >            BETA2, BETA2FRACTION, VPAR1_2, VPAR2_2
@@ -161,6 +160,8 @@ C***  NO TEMPERATURE PLOT (DEFAULT)
       TPLTAU=.FALSE.
 C***  NO VELOCITY PLOT
       VPLOT = .FALSE.
+C***  NO GRADIENT PLOT
+      GPLOT = .FALSE.
 C***  NO PLOTOPTIONS STORED
       NPLOTOPT = 0
 C***  NUMBER OF REPEAT ITERATIONS BETWEEN TWO WRCONT-JOBS 
@@ -186,12 +187,12 @@ C***  NO SCHARMER AMPLIFICATION OF CORRECTIONS
       MGL=1
       MGD=1
       DELTAC=1.0
-C***  LINES TO BE TREATED: NONE
-      DO IN=1,MAXIND
-         LINE(IN)=.FALSE.
-      ENDDO
+      bLAMAPPCOLI = .FALSE.
+      bALOTri = .FALSE.
+      DELAYED_XRAY = .FALSE.
+
 C***  DR-RATES CALCULATED WITH CONTINUUM RADIATION FIELD
-      DRNORUD = .FALSE.
+      DRLINES_CARD = ''
 C***  RUDIMENTAL LINES ARE SET TO f=0 (NO RADIATIVE RATES)
       BRUDZERO = .FALSE.
 C***  DISTANCE MODULUS 
@@ -256,10 +257,6 @@ C***            of the inner iteration
 C***  POPMIN: smaller POPNUMs are set to this value 
       POPMIN = 1.E-25
 
-C***  Default for the LINE card: ALL lines (must agree with deccoli!)
-      IND1 = 1
-      IND2 = LASTIND
-
 C***  RANGE OF POPNUM PLOT
       POPRANG = -15.
 C***  Initialize PLOT POP and DEPART LEVELS
@@ -300,11 +297,9 @@ C***  No Plots of Approximate Radiation Fields
       NITER_PLOT_JAPP = 2
       BPLOTAPP = .FALSE.
 
-C***  Number of Lines
-      NLINE = 0
-
 C***  Operator
       OPC = 'NONE'
+      OPL = 'LCORE'
 
 C***  Alternate temperature corrections - perform them only every second time (if last COLI /= COLI+)
       BTALTER = .FALSE.
@@ -321,7 +316,8 @@ C***  No Tracing of Popnumbers
       BTRACE_POPNUM = .FALSE.
 
 C***  Minimum Scharmer Weight
-      WJCMIN = 0.1
+      WJCMIN = 0.1    !continua
+      ALOMIN = 0.1    !lines
 
 C***  Threshold for maximum number of allowed diverged points in LINPOP
       NKONV_THRESH = 30      
@@ -394,6 +390,7 @@ C***  Get actual parameters
    20  CONTINUE
 C***  Erase not used parameter fields
       DO 98, I=NPAR+1, 20
+ccc??        ACTPAR(I) = ''
         ACTPAR(I) = '0.0'
 98    CONTINUE
 
@@ -446,6 +443,10 @@ C                              ======
             READ (ACTPAR(2),'(F10.0)',ERR=1) XL
             NEWWRC=IFIX(XL)
 
+       ELSE IF (ACTPAR(1)(1:7) .EQ. 'DELAYED') THEN
+C                                    =======
+            DELAYED_XRAY = .TRUE.
+
 C***  PLOT OPTIONS *******************************
       ELSE IF (ACTPAR(1) .EQ. 'PLOT') THEN 
          IF (ACTPAR(2) .EQ. 'POP') THEN
@@ -474,6 +475,10 @@ C            IF (DKARTE(12:15) .EQ. 'TAUR') TPLTAU=.TRUE.
          ELSE IF (ACTPAR(2)(1:1) .EQ. 'V') THEN
 C                                      =
             VPLOT=.TRUE.
+
+         ELSE IF (ACTPAR(2)(1:5) .EQ. 'GRADI') THEN
+C                                      =====
+            GPLOT=.TRUE.
 
          ELSE IF (ACTPAR(2) .EQ. 'JNUE'  .OR. 
      >            ACTPAR(2) .EQ. 'JLINE' .OR. 
@@ -660,7 +665,7 @@ C                              =====
             NGAMC(MGC)=ANG
             NGAMR(MGR)=ANG
             NGAML(MGL)=ANG
-            NGAMD(MGL)=ANG
+            NGAMD(MGD)=ANG
             AGAMC(MGC)=GAMMA
             AGAMR(MGR)=GAMMA
             AGAML(MGL)=GAMMA
@@ -699,41 +704,30 @@ C                              ======
             IF (MGD .GT. 10) GOTO 1
             READ (ACTPAR(2), '(F10.0)') GAMMAD
             READ (ACTPAR(5), '(F10.0)') ANGD
-            NGAMD(MGL)=ANGD
-            AGAMD(MGL)=GAMMAD
+            NGAMD(MGD)=ANGD
+            AGAMD(MGD)=GAMMAD
+
       ELSE IF (KARTE(:6) .EQ. 'DELTAC') THEN
 C                              ======
             READ (ACTPAR(2), '(F10.0)', ERR=1) DELTAC
-      ELSE IF (KARTE(:4) .EQ. 'LINE' ) THEN
-C                              ====
-         IF (ACTPAR(2) .EQ. 'NONE') THEN
-C**         Make sure that the loop from IND1 to IND2 stays empty
-            IND1 = 1
-            IND2 = 0  
-         ELSEIF (ACTPAR(2) .NE. 'ALL') THEN
-            READ (ACTPAR(2), '(I4)', ERR=1) IND1
-            IF (ACTPAR(3) .EQ. 'TO') THEN
-               READ (ACTPAR(4), '(I4)', ERR=1) IND2
-            ELSE
-               IND2=IND1
-            ENDIF
-         ENDIF
-      ELSE IF (KARTE(:6) .EQ. 'DRLINE') THEN
-C                              ======
-         DRNORUD = .TRUE.
+
+      ELSE IF (ACTPAR(1) .EQ. 'DRLINES') THEN
+C                              =======
+         DRLINES_CARD = KARTE
+ 
       ELSE IF (KARTE(:8) .EQ. 'NO TEMPE') THEN
 C                              ========
             NOTEMP=.TRUE.
-            IF (KARTE(42:46) .NE. ' ') THEN
-              CALL DECNOT (MODHIST(1),MODHIST,KARTE,NOTEMP,'STEAL')
-            ENDIF
+            IF (NPAR .GE. 3 .AND. ACTPAR(4) .EQ. 'WHILE') 
+     >         CALL DECNOT (MODHIST(1),MODHIST,KARTE,NOTEMP,'STEAL')
+
       ELSE IF (KARTE(:7) .EQ. 'UNLUTEC') THEN
 C                              =======
             UNLUTECLINE = TRIM(UNLUTECLINE) // KARTE(8:)
             BUNLU = .TRUE.
 
       ELSE IF (ACTPAR(1).EQ.'NO'.AND.ACTPAR(2)(1:6).EQ.'EXTRAP') THEN
-C                            ==                        ======
+C                            ==                         ======
             IF (NPAR .EQ. 2) THEN
               NOEXTRAP = .TRUE.
             ELSE IF (ACTPAR(3) .EQ. 'UNTIL' .AND. 
@@ -791,10 +785,8 @@ C                              ========
 
       ELSE IF (ACTPAR(1) == 'LINPOP_THRESHOLD' ) THEN
 C                            ================
-            READ(ACTPAR(2),'(F10.0)',ERR=1) EPSILON
-            IF (IERR == 0) THEN
-                NKONV_THRESH = IFIX(tempREAL)
-            ENDIF            
+            READ(ACTPAR(2),'(F10.0)',ERR=1) tempREAL
+            NKONV_THRESH = IFIX(tempREAL)
 
       ELSE IF ( (ACTPAR(1)(1:17) == 'STOP_AUTO_MODIFY') .OR. 
 C                                    ================
@@ -858,6 +850,23 @@ C                              =======
 C                              ===
          OPC = ACTPAR(2)
 
+C***  New versin, includes DELTAC
+C***  Same  block for DECCOLI and DECSTE 
+      ELSE IF (ACTPAR(1)(:8) .EQ. 'ALO-CONT' .OR. 
+C                               ========
+     >      ACTPAR(1)(:8) .EQ. 'ALO_CONT') THEN
+C                               ========
+            IF (NPAR .LT. 2) GOTO 99
+            OPC = ACTPAR(2)
+
+C*          Following block reads DELTAC - not be needed in DECCOLI
+            IF (NPAR .GE. 3) THEN
+               IF (ACTPAR(3) .EQ. 'DELTAC') THEN
+                  IF (NPAR .LT. 4) GOTO 998
+                  READ (ACTPAR(4),'(F30.0)', ERR=998) DELTAC
+               ENDIF
+            ENDIF
+
       ELSE IF (ACTPAR(1) .EQ. 'TCORR' .AND. 
      >         ACTPAR(2) .EQ. 'ALTERNATE') THEN
 C                              =========
@@ -875,10 +884,48 @@ C                            ===
 C                              =====================
          BRUDZERO = .TRUE.
 
-      ELSE IF (ACTPAR(1) .EQ. 'XJLAPP') THEN
+C***  Same  block for DECCOLI and DECSTE 
+      ELSE IF (ACTPAR(1) .EQ. 'XJLAPP' .OR. 
 C                              ======
-         IF (ACTPAR(2) .EQ. 'NEW') THEN
-C                            ===
+     >         ACTPAR(1)(:8) .EQ. 'ALO-LINE' .OR. 
+C                                  ========
+     >         ACTPAR(1)(:8) .EQ. 'ALO_LINE') THEN
+C                                  ========
+
+         IF (NPAR < 2) GOTO 998
+         OPL = ACTPAR(2)
+         IF (ACTPAR(2) == 'COLI') THEN
+C                          ====         
+            IF (iALOentry > 0) THEN
+              bLAMAPPCOLI = .TRUE.
+            ELSE
+              WRITE (hCPR,*) '* WARNING: ALO from COLI requested'
+     >            // ' but not found -- fallback to default OPC'
+            ENDIF
+            DO I=3, NPAR
+
+C***          Optional parameter: Specify ALOMIN = min "TAU" for using ALO
+              IF (ACTPAR(I) == 'MIN') THEN
+               IF (I+1 .GT. NPAR) THEN
+                  WRITE (0,*) 'ERROR: VALUE MISSING'
+                  GOTO 1
+                ENDIF
+                READ (ACTPAR(I+1),'(F10.0)', ERR=1) ALOMIN
+              ENDIF
+
+C***          Optional parameter to request using the tri-diagonal ALO
+              IF (ACTPAR(I)(:3) == 'TRI') THEN
+                IF (iALOEntry < 3) THEN
+                  WRITE (hCPR,*) '* WARNING: Tri-diagonal ALO requested'
+     >            // ' but not found -- applying diagonal ALO instead'
+                ELSE
+                  bALOTri = .TRUE.
+                ENDIF
+              ENDIF
+            ENDDO
+
+         ELSE IF (ACTPAR(2) .EQ. 'NEW') THEN
+C                                 ===
             BXJLAPPNEW = .TRUE.
          ELSE IF (ACTPAR(2) .EQ. 'CORE') THEN
 C                                 ====
@@ -886,9 +933,31 @@ C                                 ====
             BXJLAPPCORE = .TRUE.
          ENDIF
 
-         IF (NPAR .GT. 2) THEN
-           READ (ACTPAR(3),'(F10.0)', ERR=1) XLAM_FINE_START
-           READ (ACTPAR(4),'(F10.0)', ERR=1) XLAM_FINE_END
+         IF (OPL .EQ. 'NEW' .OR. OPL .EQ. 'CORE') THEN
+C           Read optional wavelength range
+            IF (NPAR .GT. 2) THEN
+C           Plain numbers without keyword
+               READ (ACTPAR(3),'(F10.0)', ERR=30) XLAM_FINE_START
+               READ (ACTPAR(4),'(F10.0)', ERR=30) XLAM_FINE_END
+            ENDIF
+C           If failed, try to find keywords
+   30       DO IPAR=3, NPAR
+              IF (ACTPAR(IPAR) .EQ. 'XLAM_FINE_START') THEN
+                IF (IPAR+1 .GT. NPAR) THEN
+                  WRITE (0,*) 'ERROR: VALUE MISSING'
+                  GOTO 1
+                ELSE 
+                  READ (ACTPAR(IPAR+1),'(F10.0)', ERR=1) XLAM_FINE_START
+                ENDIF
+              ELSEIF (ACTPAR(IPAR) .EQ. 'XLAM_FINE_END') THEN
+                IF (IPAR+1 .GT. NPAR) THEN
+                  WRITE (0,*) 'ERROR: VALUE MISSING'
+                  GOTO 1
+                ELSE 
+                  READ (ACTPAR(IPAR+1),'(F10.0)', ERR=1) XLAM_FINE_END
+                ENDIF
+              ENDIF
+            ENDDO
          ENDIF
 
       ELSE IF (ACTPAR(1) .EQ. 'XJCAPP' .AND. 
@@ -937,7 +1006,7 @@ C                              ======
 
       ELSE IF (ACTPAR(1) .EQ. 'WJCMIN') THEN
 C                              ======
-            READ(ACTPAR(2),'(E20.10)',ERR=1) WJCMIN
+            READ(ACTPAR(2),'(E20.0)',ERR=1) WJCMIN
 
       ELSE IF (KARTE(:5) == 'RGRID') THEN
 C                            =====
@@ -1185,7 +1254,11 @@ C                            ======
       ENDIF
       GOTO 8
 
-C***  ERROR EXIT **************************************************
+C***  ERROR EXITS **************************************************
+
+  998 WRITE (hCPR,*) 'ERROR: MISSING PARAMETER'
+      GOTO 1
+
     1 CONTINUE
       WRITE (hCPR,*)'DECSTE: ERROR WHILE DECODING THE FOLLOWING LINE:'
       WRITE (hCPR,*) KARTE
@@ -1258,20 +1331,5 @@ C***  should not be suppressed, in order to provide reasonable POPNUMs
 C***  for those levels which are not taken from OLD MODEL
       IF (NEWATOM) OLDSTART = .FALSE.
 
-
-C***  Setting the lines TRUE which have been considered in coli:
-C***    ALL by default, or specified by  LINES: ... in CARDS
-      DO 45 IND=IND1,IND2
-         IF (IND .GT. MAXIND) THEN
-            PRINT *,' ERROR STOP IN DECSTE:  IND  .GT. MAXIND'
-            CALL REMARK (' IND  .GT. MAXIND')
-            STOP 'ERROR'
-         ENDIF
-         LINE(IND)=.TRUE.
-         NLINE = NLINE + 1
-         LINEINDEX(NLINE) = IND
-   45 CONTINUE
-
       RETURN
-
       END

@@ -8,8 +8,8 @@ C***            (NEWVELO is called after VELTHIN routine has been passed)
 C***  BETA .LE. 0: SWITCH TO SQRT-LOG-LAW
 C***********************************************************************
       
-      REAL, INTENT(IN) :: R
-      INTEGER :: NDVAL
+C***  If wind velocity field is given as a VELOTABLE:
+      USE COMVELOTABLE
 
 C***  COMMON/VELPAR/ TRANSFERS VELOCITY-FIELD PARAMETERS TO FUNCTION WRVEL
 C***  The second line has additional parameters for the 2-beta-law
@@ -39,7 +39,11 @@ C***     BY SPECIAL COMMON BLOCKS:
              CALL SPLINPO(WRVEL, R, OLDVELO, OLDRADI, NDVAL)
            ENDIF
          ENDIF
-      ELSE
+      ELSE IF (bVELOTABLE) THEN
+C***     Tabulated wind velocity above RCON
+         CALL SPLINPO (VR, R, VTABLE, RTABLE, NTABLE)
+         WRVEL = VR
+      ELSE 
 C***    Calculate velocity via (double-)beta law      
         WRVEL = VELOBETA(R)
       ENDIF

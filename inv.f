@@ -7,7 +7,8 @@ C***  NDIM   = ROW DIMENSION OF TOTAL MATRIX
 C***  NMAX   = MAXIMUM VALUE OF NDIM
 C**********************************************************************
 
-      PARAMETER (NMAX=2000)
+c      PARAMETER (NMAX=2000)
+      PARAMETER (NMAX=4000)
       DIMENSION A(NDIM,NDIM)
       CHARACTER*4 CKEY
 
@@ -15,7 +16,8 @@ C***  Dimensum must be greater-equal 2*NMAX
 C***  If DEC-DXML Routines are used, it should be 64*NPDIM
 C***  Here NPDIM=94 is assumed ==> 94 * 64 = 6016
 C***  Or, for solving the statistical equations NDIM=300 ==> 300 * 64 = 19200
-      PARAMETER (NDIMSC = 19200)
+C      PARAMETER (NDIMSC = 19200)
+      PARAMETER (NDIMSC = NMAX * 64)
       DIMENSION SCRATCH(NDIMSC)
 
 C***  Array for special for the Use in DEC-DXML-Routines 

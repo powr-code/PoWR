@@ -30,7 +30,7 @@ C****************************************************************
           DO L=1, ND
             EMAX = AMAX1(EPSG(L,1), EPSG(L,2), EPSG(L,3))
           IF (EMAX .EQ. 0.) CYCLE
-            WRITE (0,'(A6,4X,I2,6X,I7,2X,3(1X,F7.2))')
+            WRITE (0,'(A6,4X,I2,6X,I7,2X,3(1X,F7.1))')
      >        'EMIX: ', 
      >        L, JOBNUM, (EPSG(L,ITLOCAL), ITLOCAL=1, ITMAX)
           ENDDO

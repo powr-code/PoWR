@@ -9,7 +9,7 @@ C***  Called from: DATOM, DECSTAR
 C*****************************************************************
 
       CHARACTER THISNAME*(*)
-      PARAMETER (MAXELEM = 26)
+      PARAMETER (MAXELEM = 30)
       CHARACTER*10 ELEMNAME(MAXELEM)
       DATA ELEMNAME /'HYDROGEN  ', 'HELIUM    ', 'LITHIUM   ', 
      2               'BERYLLIUM ', 'BORON     ', 'CARBON    ', 
@@ -19,7 +19,8 @@ C*****************************************************************
      6               'SULFUR    ', 'CHLORINE  ', 'ARGON     ', 
      7               'POTASSIUM ', 'CALCIUM   ', 'SCANDIUM  ', 
      8               'TITANIUM  ', 'VANADIUM  ', 'CHROMIUM  ', 
-     9               'MANGANESE ', 'GENERIC   '/
+     9               'MANGANESE ', 'GENERIC   ', 'COBALT    ',
+     1               'NICKEL    ', 'COPPER    ', 'ZINC      '/
 
       NZ = 0
       DO K = 1, MAXELEM

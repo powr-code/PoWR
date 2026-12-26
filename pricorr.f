@@ -5,7 +5,7 @@
      $                   DUNLU_LOC, DUNLU_INT, DUNLU_RMAX, DUNLU_TB,
      >                   BTDIFFUS, TNDCORR, HNDCORFAC, GAHIST, MAXGAHIST, 
      >                   STHLP, IWARN_NEG_XJCAPP, IWARN_NEG_XJLAPP,
-     >                   TBTAU, TAUINT)
+     >                   TBTAU, TAUINT, OPC, OPL)
 C*******************************************************************************
 C***  PRINTOUT OF CORRECTION FACTORS OF POPULATION NUMBERS
 C***  RELATIVE TO THE LAST ITERATION
@@ -19,6 +19,7 @@ C*******************************************************************************
       CHARACTER MODHEAD*100
       CHARACTER PRILINE*130,NUMBER*12
       CHARACTER*10 LEVMAX,LEVMIN,LEVMA2,LEVMI2
+      CHARACTER*8 OPC, OPL
       LOGICAL BUNLU, BTDIFFUS, STHLP
 C***  COMMON /GIIIERR/ COUNTS THE ERROR MESSAGES FROM SUBR. GAUNTFF
       COMMON / GIIIERR /  NTUP,NTLOW,NFUP,NFLOW,NHELP
@@ -63,12 +64,12 @@ C**********************************************************************
  
       DO 3 L=1,ND
       IF(((L-1)/LSPOP)*LSPOP.NE.(L-1) .AND. L.NE.ND) GOTO 3
-      ENCODE (130,6,PRILINE) L
+         WRITE(PRILINE,6) L
     6 FORMAT (I6)
  
       DO 12 J=J1,J2
       IF (POP1(L,J) .NE. .0) THEN
-            ENCODE (12,11,NUMBER) POPNUM(L,J)/POP1(L,J)
+            WRITE(NUMBER,11)  POPNUM(L,J)/POP1(L,J)
    11       FORMAT (F12.4)
             ELSE
             NUMBER='    INFINITE'
@@ -221,12 +222,14 @@ C***  MAXIMUM TEMPERATURE CORRECTION
      >    'TEMPERATURE GRADIENT AT INNER BOUNDARY CORRECTED ',
      >    'FOR FLUX CONSISTENCY : REL.CORR.= ', HNDCORFAC-1.
      
-      IF (GAMMAC.GT..0 .OR. GAMMAL.GT..0)
-     $   PRINT 14, GAMMAC, GAMMAL, DELTAC, GAMMAR, GAMMAD
+      IF (GAMMAC.GT..0 .OR. GAMMAL.GT..0) THEN
+         PRINT 14, GAMMAC, GAMMAL, DELTAC, GAMMAR, GAMMAD
    14    FORMAT (10X,'SCHARMER-PARAMETERS:',  10X,
      $          'GAMMAC=',F9.1,'   GAMMAL=',F9.1,/,
-     $     40X,'DELTAC=',F9.1,'   GAMMAR=',F9.1,'   GAMMAD=',F9.1,//)
- 
+     $     40X,'DELTAC=',F9.1,'   GAMMAR=',F9.1,'   GAMMAD=',F9.1)
+         PRINT '(10X,4A,//)', 'Used ALOs Cont.: ', OPC, '  Lines: ', OPL 
+      ENDIF 
+
       IF (REDUCE .NE. 1.) PRINT 10,REDUCE
    10 FORMAT (10X,'CORRECTIONS REDUCED BY FACTOR',F5.2,//)
  

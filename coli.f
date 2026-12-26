@@ -6,34 +6,39 @@ C***  RADIATION TRANSFER IN THE COMOVING FRAME: CONTINUA AND LINES
 C***   FORMAL SOLUTION FROM GIVEN POPULATION NUMBERS
 C*******************************************************************************
 
+C***  LEVEL DISSOLUTION (set by WRSTART in the MODEL file): BLEVELDISS, 
+C***  LDPREPW
+      USE COMLEVELDISS
+
       IMPLICIT NONE
 
 C***  SET ARRAY DIMENSIONS  ********************************************
 C***  IRON: ADD GENERIC ION TO MAXATOM
-      INTEGER, PARAMETER :: MAXATOM   =             26 
-      INTEGER, PARAMETER :: NDIM      =           1560 
-      INTEGER, PARAMETER :: NFDIM     =   2*NDIM + 400 
+      INTEGER, PARAMETER :: MAXATOM   =            30 
+      INTEGER, PARAMETER :: NDIM      =          2560 
+      INTEGER, PARAMETER :: NFDIM     =  2*NDIM + 400 
       INTEGER, PARAMETER :: MAXAUTO   =           2850 
-      INTEGER, PARAMETER :: MAXIND    =   MAXAUTO + 20000 
-      INTEGER, PARAMETER :: MAXKONT   =       NFDIM/2 
-      INTEGER, PARAMETER :: MAXKODR   =          NDIM 
-      INTEGER, PARAMETER :: NDDIM     =            89 
-      INTEGER, PARAMETER :: NPDIM     =            94 
+      INTEGER, PARAMETER :: MAXIND    =          45000 
+      INTEGER, PARAMETER :: MAXKONT   =        NFDIM/2 
+      INTEGER, PARAMETER :: NDDIM     =            110 
+      INTEGER, PARAMETER :: NPDIM     =     NDDIM + 10 
       INTEGER, PARAMETER :: NFLDIM    =           500
 C***  FOR ARRAYS WHICH ARE STORED OVER THE WHOLE REDISTRIBUTION WIDTH
       INTEGER, PARAMETER :: NFRI      =          1000 
       INTEGER, PARAMETER :: NFRO      =           100 
       INTEGER, PARAMETER :: MAXHIST   =          4000 
       INTEGER, PARAMETER :: MAXPLOT   =            25 
-      INTEGER, PARAMETER :: MAXLIN    =            40 
+ccc      INTEGER, PARAMETER :: MAXLIN    =            40 
+      INTEGER, PARAMETER :: MAXLIN    =           100 
       INTEGER, PARAMETER :: MAXEXT    =            10 
-      INTEGER, PARAMETER :: NDIMEDDIA = 2*NDDIM + 3 + 2 + 4
+C***  EDDIMIX FREQ (A. Mang, 2026-10): per-frequency eps: room for the per-frequency eps (ND-1 more values)
+      INTEGER, PARAMETER :: NDIMEDDIA = 3*NDDIM + 3 + 2 + 3
       INTEGER, PARAMETER :: NREDMAX   =           500 
       INTEGER, PARAMETER :: NIT       =             3 
       INTEGER, PARAMETER :: MAXXDAT =              10 
 
 C***  MAX. NUMBER OF IRON SUPERLINES
-      INTEGER, PARAMETER :: MAXFEIND  =           1500 
+      INTEGER, PARAMETER :: MAXFEIND  =          10000 
 
 C***  IRON: COMMON BLOCK FOR IRON-SPECIFIC DATA
 C***  include "dimblock"
@@ -52,9 +57,10 @@ C***  IFF_MAX_MS must be 1/8 * IFF_MAX !!!
 C      INTEGER, PARAMETER :: IFF_MAX_MS =   IFF_MAX / 8 
 
       INTEGER :: ND, J, N, NF, NP, JOBNUM, NATOM, NAUTO, NCOLIP, NF2,
-     >           LASTIND, LASTKON, LASTKDR, LASTFE, LAINDHI, NLINE,
+     >           LASTIND, LASTINDAUTO, LASTKON, LASTFE, NLINE,
+     >           LASTINDALL, N_WITH_DRLEVELS, 
      >           LSOPA, LSINT, LEVDEBUG, LASERV, NEXTHYDRO, NEWWRC,
-     >           L, NL, IPLOT, LPLOT, IVERS, LPLOT_WCHARM, NHIGH, 
+     >           L, NL, IPLOT, LPLOT, IVERS, LPLOT_WCHARM,  
      >           KWORDS, KBLOCKS, ISTATS, IDUMMY, IERR, IFRO, NXJO, NXK,
      >           NCHANE, NDEDDIA, ITMAX, ITSTART, IT, NZE1, NZE2,
      >           IW_COLIMO_F, IW_COLIMO_G, IW_COLIMO_G2, IW_COLIMO_J,
@@ -64,11 +70,11 @@ C      INTEGER, PARAMETER :: IFF_MAX_MS =   IFF_MAX / 8
      >           LINECHECK, ILINECHECK, KCL, KCU, KCDMAX, KCDELTA,
      >           KCCHECK, IFF_N, IF1, IF2, IF3, IF4, MAXFEACT, KCONT,
      >           ITACT, JP, IRAY, NA, LRTCMAX, IOPAMAX1_K, IWARNJMNEG,
-     >           IVERS_FE_EXPFAC
+     >           IVERS_FE_EXPFAC, INDDR, N_RUDAUTO, LINEINDEX, ILINE
 
       INTEGER, DIMENSION(MAXAUTO) :: LOWAUTO, IONAUTO, IONGRND, KRUDAUT
       REAL, DIMENSION(MAXAUTO) :: WAUTO, EAUTO, AAUTO
-      INTEGER, DIMENSION(MAXKODR) :: KODRNUP, KODRLOW     
+      CHARACTER*10 LEVUPAUTO(MAXAUTO), LEVAUTO(MAXAUTO)
 
       INTEGER, DIMENSION(MAXATOM) :: KODAT, NFIRST, NLAST
       REAL, DIMENSION(MAXATOM) :: STAGE, ATMASS
@@ -109,7 +115,8 @@ C      INTEGER, PARAMETER :: IFF_MAX_MS =   IFF_MAX / 8
      >        DBDTOPAINT_M, DBDTINT_M, DBDTOPAINT, DBDTINT, CMFBAND,
      >        DXMAX, VDOPFE, DXFE, XLAM0FE, TEFF, RSTAR, VDOP, OPARND,
      >        RANGE1, RANGE2, EXLAM1, EXLAM2, DUNLU, DUNLUR, XLP1, XLP2,
-     >        EMIXSTART, EMIXFIX, XLAM_FINE_START, XLAM_FINE_END,
+     >        EMIXSTART, EMIXMAX, EMIXFIX, XLAM_FINE_START,
+     >        XLAM_FINE_END,
      >        GAMMACOLI, GAMMAT, BWES, BWESEX, BWEXBLU, BWEXRED, RIPL2,
      >        UNLU_TAUMAX, UNLU_TAUMAX2, DFEINDR, DTDR, XLAM0, XLAM0LN,
      >        ALN, CMFBANDR, XKCMAX, BANDP, BANDM, DKR, XK, XLAMK, XNK,
@@ -144,8 +151,10 @@ CC***  NO MORE CONTINUATION LINES ALLOWED IN BERLIN
       CHARACTER(4), DIMENSION(MAXIND) :: KEYCBB
       CHARACTER(2), DIMENSION(MAXATOM) :: SYMBOL
       CHARACTER(2) :: CPPLABEL
-      LOGICAL :: LASER, NEWV, DRNORUD,
-     >           BLLIST, BFORMAL, BLFERR, bTDIFFUS
+      LOGICAL :: LASER, bTDIFFUS
+
+C***  CARDS line 
+      CHARACTER*80 DRLINES_CARD
 
 C***  ARRAYS USED FOR THE COMPLETE REDISTRIBUTION OF LINE PHOTONS
       REAL, DIMENSION(NDDIM+2, NFRO) :: XJLO
@@ -153,7 +162,6 @@ C***  ARRAYS USED FOR THE COMPLETE REDISTRIBUTION OF LINE PHOTONS
       REAL, DIMENSION(NDDIM) :: ETAC
       CHARACTER(1) :: CMODE
       CHARACTER(8) :: LACTION
-      LOGICAL :: XJLERR
 
 C***  ARRAYS USED FOR PLOT FACILITIES
       REAL, DIMENSION(NFLDIM) :: XPLOT, YPLOT
@@ -195,7 +203,7 @@ c      dimension exlam1(maxlin), exlam2(maxlin)
       REAL, DIMENSION(NIT) :: EDDIHOUTO, EDDIHINO, XHIO,
      >                        EDDINOUTO, EDDININO,
      >                        XHOMO, XNOMO, EDDIHOUTOP, EDDINOUTOP
-      CHARACTER(8) :: OPC
+      CHARACTER(8) :: OPC, OPL
 
 C***  Interpolation of continuum opacities
       REAL, DIMENSION(NDDIM) :: OPACL, OPACU, ETACL, ETACU
@@ -213,9 +221,43 @@ C***  New Dimensions for Short Characteristics
       REAL, DIMENSION(NDDIM,NPDIM,NIT) :: XIPLUS_OLD, XIMINUS_OLD
       REAL, DIMENSION(NDDIM,NIT) :: S_OLD, OPAK_OLD, EPSG
       REAL, DIMENSION(NDDIM) :: EPSGMAX, GEPSB, GEPSBO
+C***  EDDIMIX FREQ (A. Mang, 2026-10): per-frequency eps
+C***    EPSKF: eps per depth of the current frequency (per iteration)
+C***    EPSKO: same for the previous frequency
+C***    EPSCUR, EPSPRV, EPSFQ: the arrays handed to COLIMO and FREQUINT
+C***    (copies of EPSG unless EDDIMIX FREQ is active)
+      REAL, DIMENSION(NDDIM,NIT) :: EPSKF, EPSKO
+      REAL, DIMENSION(NDDIM) :: EPSCUR, EPSPRV, EPSFQ
+      LOGICAL :: BEMIXFREQ, BFQ
+      REAL :: EMFFAC, EMFADD, EMFMIN, EMFMAX
+      INTEGER :: EMFTERM
+      COMMON /EMIXFREQC/ BEMIXFREQ, EMFFAC, EMFADD, EMFMIN, EMFMAX,
+     >                   EMFTERM
+C***  JWARN (A. Mang, 2026-10): warning when moment and ray-by-ray J-bar of a line differ
+C***    XJLRAYM: J-bar of the active line slots from the ray-by-ray J
+      LOGICAL :: BJWARN, BJWRAY
+      REAL :: JWLIMIT
+      INTEGER :: NJWTOP
+      COMMON /JWARNC/ BJWARN, JWLIMIT, NJWTOP
+      REAL, DIMENSION(NDDIM,MAXLIN) :: XJLRAYM
+      INTEGER :: NJWARN, NJWLINE
+C***    JWI, JWR: the flagged lines, listed at the end by PRI_JWARN
+      INTEGER, ALLOCATABLE, DIMENSION(:,:) :: JWI
+      REAL, ALLOCATABLE, DIMENSION(:,:) :: JWR
+C***  EDDIMIX FREQ (A. Mang, 2026-10): statistics of the eps used per frequency (EPSK_STAT, PRI_EPSK)
+      INTEGER, PARAMETER :: NEKBIN = 800
+      INTEGER, ALLOCATABLE, DIMENSION(:,:) :: NEKHIST
+C***    EKSPEC: largest eps per wavelength bin and depth (EPSK_SPEC), plotted by PLOT_EPSK
+      INTEGER, PARAMETER :: NLB = 1400
+      REAL, ALLOCATABLE, DIMENSION(:,:) :: EKSPEC
+      LOGICAL :: BEXEP
+      INTEGER :: IUEP
+      REAL, DIMENSION(NDDIM) :: EKMIN, EKMAX, EKLMAX
+      INTEGER, DIMENSION(NDDIM) :: NEKGT1
+      INTEGER :: NEKFREQ
       
       LOGICAL :: BKONCHECK, BKONCHECK2, BPLOT, BPLOT2, BPDONE,
-     >           BCOLIP, BCLEERR, BSTATIC, BUSEMO, BCOLIRAY, BSMALLJ,
+     >           BCOLIP, BCLEERR, BSTATIC, BCOLIRAY, 
      >           CLHLP, BXJCE, BSHORT, BITCONT, 
      >           BKUDRITZKI, BCOLIPP,
      >           BSHORT_CHAR, BEPSGMAXERR, BEMIX, BEMIXFIX
@@ -292,6 +334,12 @@ C***  New for determining the Minimum of 1-EXP(-Tau)
 C***  Temporary storage vectors for FREQUINT
       REAL, DIMENSION(NDDIM) :: SUMJ,SUMJW,SUMDJDSC,SUMDJDSCW,SC,SCO
 
+C***  Testing of new ALO
+      REAL, DIMENSION(NDDIM) :: DJDSMOD, DJDSMOU, DJDSMOL
+      REAL, DIMENSION(NDDIM, MAXLIN) :: XLAMAPPMEAN,
+     >                                  XLAMAPPUMEAN, XLAMAPPLMEAN
+      LOGICAL :: bALOEXIST, bALOTri, bFFEXIST
+
 C***  Depth dependent Clumping
       REAL, DIMENSION(NDDIM) :: DENSCON, FILLFAC
 
@@ -333,7 +381,10 @@ C***  Link data to identify program version
       INTEGER, PARAMETER :: hCPR = 0        !write to wruniqX.cpr (stderr)
       INTEGER, PARAMETER :: hPLOT = 2       !write to plot file
       INTEGER, PARAMETER :: hHIST = 21      !write to MODHIST file
-
+      INTEGER, PARAMETER :: hMODEL = 3      !integer handle of the MODEL file (fort.3)
+      INTEGER, PARAMETER :: hALO = 23       !integer handle of the ALO file
+      INTEGER, PARAMETER :: hFF = 27        !file handle for FFASSET
+              
       REAL, EXTERNAL :: BNUE
       INTEGER, EXTERNAL :: IDX
 
@@ -350,17 +401,23 @@ C***  Preparations for Multi-COLI Option
       bKATEST = .TRUE.      !Test run (0.9*v, 0.9*v') first
       bKADONE = .FALSE.     !Test modifications done
       bNewLoop = .FALSE.    !default value for multiple coli runs
+
+      bALOTri = .FALSE.     !default: no tri-diagonal operator export
+
+C***  If no Generic Element (Fe) is accounted for:
+      LASTFE = 0 
       
 C***  Entry Point for multiple COLI
  1    CONTINUE
 
       CALL INSTALL
 
-      IF (OPSYS .EQ. 'CRAY') THEN
-        CALL CLOCK(TIM1)
-      ELSE
-        CALL TIME(TIM1)
-      ENDIF
+ccc   obsolete and not gfortran-compatible; therefore commented:
+c      IF (OPSYS .EQ. 'CRAY') THEN
+c        CALL CLOCK(TIM1)
+c      ELSE
+c        CALL TIME(TIM1)
+c      ENDIF
 
       CALL COLI_SETZERO(ND, NDDIM, NIT, NPDIM, NFDIM, MAXFEIND, MAXLIN,
      >             DBDTINT, DBDTOPAINT, EDDIHOUTJMEAN, 
@@ -405,9 +462,6 @@ C***  -------------------------------------------------------------
 C***  MAXIMUM SPACING OF LINE-FREQUENCY POINTS
       DXMAX = 0.3
 C***  -------------------------------------------------------------
-C***  DUMMY FOR BACKJCU-CALL
-      BLFERR = .FALSE.
-
 C***  Initialize BELIFI; To Store Feautrier Matrices in Memory is now default
       BELIFI = .FALSE.
 
@@ -417,6 +471,9 @@ c      bstatic = .true.
 
 C***  Switch for the Kudritzki boundary condition
       BKUDRITZKI = .FALSE.
+
+C!!!  test: call with routine name 'STEAL' instead of 'COLI' --> crash
+ccc   wrh 31-Mar-2023
 
 C***  READ ATOMIC DATA
        CALL DATOM (NDIM,N,LEVEL,NCHARG,WEIGHT,ELEVEL,EION,MAINQN,
@@ -428,14 +485,16 @@ C***  READ ATOMIC DATA
      $             SIGMATHK, SEXPOK, EDGEK, NFIRST,
      $             NLAST, NAUTO, MAXAUTO, LOWAUTO, WAUTO, EAUTO, AAUTO,
      $             IONAUTO, KRUDAUT, KONTNUP, KONTLOW, LASTKON, MAXKONT,
-     $             IONGRND, KODRNUP, KODRLOW, LASTKDR, MAXKODR, KEYCBF,
+     $             IONGRND, KEYCBF,
 C***  IRON: ADDITIONAL PARAMETERS FOR IRON-GROUP LINE BLANKETING
      >             'COLI', INDEXMAX, NFEREADMAX, MAXFEIND,
      >             LASTFE, SIGMAFE, INDRB, INDRF,
      >             IFENUP, IFELOW, IFRBSTA, IFRBEND, FEDUMMY,
-     >             VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL)
+     >             VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL, 
+     >             LEVUPAUTO, LEVAUTO, N_WITH_DRLEVELS)
 
-      LAINDHI = LASTIND + NAUTO
+      LASTINDAUTO = LASTIND + NAUTO
+      LASTINDALL  = LASTIND + NAUTO + LASTFE
 
 C***  READ THE MODEL FILE
       CALL       RMODCOLI (RADIUS,ENTOT,RNE,T,VELO,GRADI,XLAMBDA, 
@@ -459,24 +518,37 @@ C***  READ THE MODEL FILE
       VELOMODFAK = 0.9          !default value for velocity field modification factor
 
 C***  DECODE INPUT CARDS
-      CALL DECCOLI (LSOPA, LSINT, LINE, NLINE, MAXIND, MODHIST,
-     >       LASTIND, LPOPAB, LPOPABD, LEVDEBUG, LPJNUE,
+      CALL DECCOLI (LSOPA, LSINT, MODHIST,
+     >       LPOPAB, LPOPABD, LEVDEBUG, LPJNUE,
      >       LPJNUED, LASERV, PARALAS, LPSNUE, LPSNUED,
-     $       MAXPLOT, RANGE1, RANGE2, EXLAM1, EXLAM2, MAXEXT,
-     $       LAINDHI, DRNORUD, BLLIST,
-     >       NEWWRC, BCOLIRAY,
-     >       CLHLP, BITCONT, BPLOT, 
-     >       IPLOT, LPLOT, ND, OPC,
-     >       IVERS, BEMIX, EMIXSTART,
-     >       BEMIXFIX, EMIXFIX, IVERS_FE_EXPFAC, BPLOTALPHA,
+     $       MAXPLOT, RANGE1, RANGE2, EXLAM1, EXLAM2, MAXEXT, 
+     >       NEWWRC, BCOLIRAY, CLHLP, BITCONT, BPLOT, 
+     >       IPLOT, LPLOT, ND, OPC, OPL, IVERS, BEMIX, EMIXSTART,
+     >       EMIXMAX, BEMIXFIX, EMIXFIX, IVERS_FE_EXPFAC, BPLOTALPHA,
      >       XLAM_FINE_START, XLAM_FINE_END, LPLOT_WCHARM, 
      >       XLP1, XLP2, GAMMACOLI, GAMMAT, UNLU_TAUMAX,
      >       UNLU_TAUMAX2, bKALPHA, bHYDROSOLVE, VELOMODFAK,
-     >       bForceCOLIP, bTDIFFUS)
+     >       bForceCOLIP, bTDIFFUS, DRLINES_CARD)
+
+      DO LINEINDEX = 1, LASTIND+NAUTO
+         LINE(LINEINDEX) = LINEINDEX
+      ENDDO
 
       IF ((.NOT. bKALPHA) 
      >      .AND. (bHYDROSOLVE) .AND. (NEXTHYDRO == 1)) THEN
         bKALPHA = .TRUE.
+      ENDIF
+
+C***  ALOs are only used in version ALO-LINES COLI
+      IF (OPL == 'COLI') THEN
+         CALL OPENEXMS (hALO, IDUMMY, IDUMMY, 'ALO', 'REPLACE', IERR)
+      ELSE
+C***    Delete an old ALO file from a previous run, if existing
+        INQUIRE (FILE='ALO', EXIST=bALOEXIST)
+        IF (bALOEXIST) THEN
+           OPEN (hALO, FILE='ALO', STATUS='OLD')
+           CLOSE (hALO, STATUS='DELETE')
+        ENDIF
       ENDIF
 
 C***  Open special Plot file wcharm.dat
@@ -493,22 +565,44 @@ C***  Open special Plot file wcharm.dat
       EXLAM2 = XLAMBDA(NF)
 
 
-C***  INFORMATION ABOUT THE UPPER DR-LEVELS
-      IF (DRNORUD) THEN
-         CALL DRLEVEL(N, NDIM, MAXIND, MAXAUTO, NAUTO, KRUDAUT,
-     $                LOWAUTO, IONAUTO, AAUTO, EAUTO, ELEVEL, 
-     $                LEVEL, EINST, EION, WEIGHT, NCHARG, INDLOW, 
-     $                INDNUP, LASTIND, NHIGH, LAINDHI,
-     $                ND, T, ENTOT, RNE, POPNUM, NOM, DENSCON)
-         ELSE
-         LAINDHI = LASTIND
-         NHIGH = N
-         ENDIF
+C***  prepare the rudimental settings for DRTRANSIT lines
+      IF (NAUTO > 0) THEN
+         CALL PREP_DRLINES (DRLINES_CARD, NAUTO, KRUDAUT, EAUTO)
 
-      IF (NLINE.EQ.0) THEN
-        CALL REMARK ('NO LINE OPTIONS DECODED')
+         N_RUDAUTO = 0
+         DO INDDR=1, NAUTO
+            N_RUDAUTO = N_RUDAUTO + KRUDAUT(INDDR)
+         ENDDO
+         WRITE (0,*) 'DRLINES_CARD = '//DRLINES_CARD(:IDX(DRLINES_CARD))
+         WRITE (0,'(A, I5)') 'Number of DRTRANSITs :', NAUTO
+         WRITE (0,'(A, I5)') 'of those "rudimental":', N_RUDAUTO
+
+C***  INSERT UPPER DR-LEVELS
+        CALL DRLEVEL (N, NDIM, MAXIND, MAXAUTO, NAUTO, KRUDAUT,
+     $                LOWAUTO, IONGRND, AAUTO, ELEVEL, 
+     $                LEVEL, EINST, EION, WEIGHT, INDLOW, 
+     $                INDNUP, LASTIND,  
+     $                ND, T, ENTOT, RNE, POPNUM, DENSCON, 
+     >                LEVUPAUTO, LEVAUTO, WAUTO, N_WITH_DRLEVELS)
       ENDIF
 
+C***  LEVEL DISSOLUTION: OCCUPATION PROBABILITIES OF ALL LEVELS 
+C***  (including the upper DR-levels) AT ALL DEPTH POINTS
+      IF (BLEVELDISS) THEN
+         WRITE (hCPR,'(A)') 'LEVEL DISSOLUTION switched on (DISSOLVED-LEVELS)'
+         CALL LDPREPW (ND, MAX(N, N_WITH_DRLEVELS), T, RNE, ENTOT, 
+     >                 DENSCON, NCHARG, ELEVEL, EION, NOM, KODAT, 
+     >                 MAXATOM, POPNUM, N)
+      ENDIF
+
+ccc   test output
+c         do iline= 1, LASTIND+LASTFE+NAUTO, 100
+c           write (0,'(2I6,x,A,x,I6,x,A,x,3F10.2)') 
+c     >      iline, indlow(iline), LEVEL(indlow(iline)), 
+c     >             indnup(iline), LEVEL(indnup(iline)),
+c     >             elevel(indlow(iline)), elevel(indnup(iline)),
+c     >             1.E8/(elevel(indnup(iline))-elevel(indlow(iline)))
+c         enddo
 
 C***  HALF BANDWIDTH OF ELECTRON REDISTRIBUTION INTEGRAL
 C***     IN UNITS OF THE ELECTRON DOPPLER VELOCITY
@@ -561,6 +655,14 @@ C***           XHI for the inner boundary in COLIMO
 C***           XHO for Unsoeld-Lucy
 C***           XHOM and EDDIHOUTP for special treatment of the outer boundary
       NDEDDIA = 2*ND + 3 + 2 + 4
+C***  EDDIMIX FREQ (A. Mang, 2026-10): per-frequency eps: active only together with EDDIMIX; the longer EDDI
+C***    record forces a COLI++ (CLOPENE) when the option is switched on or off
+      BFQ = BEMIXFREQ .AND. BEMIX
+      IF (BFQ) NDEDDIA = NDEDDIA + ND - 1
+C***  JWARN and EDDIMIX FREQ statistics (A. Mang, 2026-10): nothing to list unless
+C***    set up below (the short COLI jumps to label 100 before that)
+      BJWRAY = .FALSE.
+      NEKFREQ = 0
 
 C***  Counter for Number of EDDI Resets in COLIMO
       IW_COLIMO_F      = 0
@@ -659,10 +761,12 @@ C***  VELOCITY SCALING FOR THE CALCULATION OF FORCE MULTIPLIERS
       ENDIF
 
 C***  Reorder lines in sequence of increasing wavelengths
+      NLINE = LASTIND + NAUTO
       CALL SEQLINECL(NLINE, LINE, EINST, INDLOW, 
      >       INDNUP, XLAMSOR, ELEVEL,
      >       NDIM, VDOP, CMFBAND, CLIGHT, XLAMMIN, XLAMMAX,
-     >       VINF*VDOP, EXLAM1, EXLAM2, MAXEXT )
+     >       VINF*VDOP, EXLAM1, EXLAM2, MAXEXT, 
+     >       LASTIND, NAUTO, KRUDAUT )
 
 C***  IRON: WIDTH OF RED LINE WING IN IRON-DELTAX-UNITS
       IF (BFEMODEL) THEN
@@ -724,11 +828,22 @@ C***           if neccessary
                 EPSG(L,IT) = EPSGMAX(L)
               ENDIF
             ENDIF
+            IF (EMIXMAX .GT. .0) EPSG(L,IT)=AMIN1(EPSG(L,IT),EMIXMAX)
           ENDIF
         ENDDO
       ENDDO
 
       EPSGMAX = 0.  !needed for multiple call of COLI (from Goetz)  
+C***  EDDIMIX FREQ (A. Mang, 2026-10): per-frequency eps: start values of the per-frequency arrays
+      DO IT=1, NIT
+        EPSKF(1:NDDIM,IT) = EPSG(1:NDDIM,MAX(IT,2))
+        EPSKO(1:NDDIM,IT) = EPSG(1:NDDIM,MAX(IT,2))
+      ENDDO
+      IF (BFQ) WRITE (hCPR,'(A,4(1X,1PE10.3),A,I2)')
+     >  'EDDIMIX FREQ active: FAC ADD MIN MAX =', 
+     >  EMFFAC, EMFADD, EMFMIN, EMFMAX, '  TERM(0 full,1 HJ)', EMFTERM
+      IF (BEMIXFREQ .AND. .NOT. BFQ) WRITE (hCPR,'(A)')
+     >  'EDDIMIX FREQ ignored (NO EDDIMIX given)'
 
 C***  Initialize Counters for reading and writing the EDDIEs to 
 C***    File fort.<NCHANE>
@@ -918,6 +1033,40 @@ C***  Output
 
       WRITE (hCPR,'(A,I3,1X,I3)') 
      >  'Iteration Scheme : ITSTART, ITMAX = ', ITSTART, ITMAX
+C***  JWARN (A. Mang, 2026-10): warning when moment and ray-by-ray J-bar of a line differ: only in jobs with a ray-by-ray pass
+      BJWRAY = BJWARN .AND. ITMAX .GE. 2
+      NJWARN = 0
+      NJWLINE = 0
+      XJLRAYM = 0.
+      IF (ALLOCATED(JWI)) DEALLOCATE(JWI, JWR)
+      IF (BJWRAY) THEN
+        ALLOCATE(JWI(8,MAX(NLINE,1)), JWR(2,MAX(NLINE,1)))
+      ELSE
+        ALLOCATE(JWI(8,1), JWR(2,1))
+      ENDIF
+C***  EDDIMIX FREQ (A. Mang, 2026-10): statistics of the eps used per frequency: reset
+      IF (ALLOCATED(NEKHIST)) DEALLOCATE(NEKHIST)
+      IF (ALLOCATED(EKSPEC)) DEALLOCATE(EKSPEC)
+      IF (BFQ .AND. BCOLIP) THEN
+        ALLOCATE(NEKHIST(NEKBIN,ND), EKSPEC(NLB,ND))
+      ELSE
+        ALLOCATE(NEKHIST(1,1), EKSPEC(1,1))
+      ENDIF
+      NEKHIST = 0
+      EKSPEC = -1.
+C***  a COLI+ without FREQ removes the eps plot of an earlier run in this directory
+      IF (BCOLIP .AND. .NOT. BFQ) THEN
+        INQUIRE (FILE='eddimix.plot', EXIST=BEXEP)
+        IF (BEXEP) THEN
+          OPEN (NEWUNIT=IUEP, FILE='eddimix.plot', STATUS='OLD')
+          CLOSE (IUEP, STATUS='DELETE')
+        ENDIF
+      ENDIF
+      EKMIN = 1.E30
+      EKMAX = -1.E30
+      EKLMAX = 0.
+      NEKGT1 = 0
+      NEKFREQ = 0
 
 cc      WRITE (hCPR,*)
 cc      WRITE (hCPR,'(5A12)') 
@@ -1000,10 +1149,13 @@ C***    BLASERL      : Is true for Laser Lines
      >             LIND, LINDS, WS, BPLOT, RADIUS, NLACT, LINE, 
 C***  Parameters for PRELINECL
      >             NUP, LOW, N, XLAM, NDIM, ND, XJLMEAN, ELEVEL,
+     >             XLAMAPPMEAN, bALOTri, XLAMAPPUMEAN, XLAMAPPLMEAN,
      >             INDNUP, INDLOW, NDDIM,
 C***  Parameters and also for LIOP 
      >             EINST, WEIGHT, XLAMSOR, ENTOT, POPNUM, RSTAR,
-     >             OPAL, ETAL, VDOP)
+     >             OPAL, ETAL, VDOP, hMODEL, hALO, OPL,
+     >             XJLRAYM, BJWRAY, JWLIMIT, NJWARN, NJWLINE,
+     >             SIZE(JWI,2), JWI, JWR)
 
 C***  Force the writing of XJ and ED Arrays
       IF (FLOAT(K+1) .GT. XKCMAX) THEN
@@ -1067,12 +1219,19 @@ C***  Read old EDDIEs from file fort.<NCHANE>
      >              EDDIF, EDDIG, ND,
      >              EDDIHOUT, EDDIHIN, EDDINOUT, EDDININ,
      >              BCLEERR, BCOLIP, XHI, XHO, EPSG(1,1), 
-     >              XHOM, XNOM, EDDIHOUTP, EDDINOUTP)
+     >              XHOM, XNOM, EDDIHOUTP, EDDINOUTP,
+     >              BFQ, EPSKF(1,1))
 
 C***  Overview on current EPSG
+C***  EDDIMIX FREQ (A. Mang, 2026-10): EPSG is not used with FREQ; the eps actually used is listed at the end (PRI_EPSK)
       IF (K .EQ. 0 .AND. BCOLIP) THEN
-        CALL PRI_EPSG(BEMIX, BEMIXFIX, ITMAX, EPSG, NDDIM, ND, NIT,
-     >                JOBNUM)
+        IF (BFQ) THEN
+          WRITE (hCPR,'(A)') 'Overview on current EPSG: not used with '
+     >      // 'EDDIMIX FREQ, see the EMIXF table at the end of the job'
+        ELSE
+          CALL PRI_EPSG(BEMIX, BEMIXFIX, ITMAX, EPSG, NDDIM, ND, NIT,
+     >                  JOBNUM)
+        ENDIF
       ENDIF
 
         CALL BACKJC (XJC, ND, NF, XJCIND, XLAMBDA, XLAMK, RADIUS)
@@ -1224,6 +1383,9 @@ C***       XHI   : R^2 * H from ray-by-ray  Weight : CWM1I at inner boundary
 C***       XNO   : R^2 * N from ray-by-ray  Weight : CWM3O at outer boundary
 C***       XNI   : R^2 * N from ray-by-ray  Weight : CWM3I at inner boundary
 
+C***  EDDIMIX FREQ (A. Mang, 2026-10): per-frequency eps: eps of this frequency from its ray moments
+            IF (BFQ) CALL EDMOD_EPSK (ND, XJL, XHL, XNL, GLF2, VLF2,
+     >                                EPSKF(1,IT))
 C***  Calcultate the Eddis (EDDIF and EDDIG) and EPGSMAX
             DO L=1, ND
 C***      COLIRAY (the last, if COLI++) recommends EPSGMAX for the next COLI+
@@ -1248,7 +1410,11 @@ c              endif
               XNL_MID = XNL(L) + XNL(L+1)
               XHL_MID = XHL(L) + XHL(L+1)
               XJL_MID = XJL(L) + XJL(L+1)
-              XNENN = XHL_MID + EPSG(L,IT)*XJL_MID
+              IF (BFQ) THEN
+                XNENN = XHL_MID + EPSKF(L,IT)*XJL_MID
+              ELSE
+                XNENN = XHL_MID + EPSG(L,IT)*XJL_MID
+              ENDIF
               IF (ABS(XNENN) .GT. 1.E-300) then
                 EDDIG(L) = XNL_MID / XNENN
               ELSE
@@ -1284,6 +1450,19 @@ C***   End of SHORTRAY Block
           IF ( K .EQ. 0) THEN
             WRITE (hCPR,'(A,I2)') 'COLIMO,  IT=', IT
           ENDIF
+C***  EDDIMIX FREQ (A. Mang, 2026-10): per-frequency eps: eps of this and of the previous frequency
+          IF (BFQ) THEN
+            EPSCUR(1:ND) = EPSKF(1:ND,ITACT)
+            EPSPRV(1:ND) = EPSKO(1:ND,ITACT)
+            IF (BCOLIP .AND. IT .EQ. ITMAX)
+     >        CALL EPSK_STAT (ND, EPSCUR, XLAMK, NEKBIN, NEKHIST,
+     >                        EKMIN, EKMAX, EKLMAX, NEKGT1, NEKFREQ)
+            IF (BCOLIP .AND. IT .EQ. ITMAX)
+     >        CALL EPSK_SPEC (ND, EPSCUR, XLAMK, NLB, EKSPEC)
+          ELSE
+            EPSCUR(1:ND) = EPSG(1:ND,ITACT)
+            EPSPRV(1:ND) = EPSG(1:ND,ITACT)
+          ENDIF
           CALL COLIMO(K, ND, RADIUS, OPAK, ETAK, ETAKNOTH, 
      >              OPAKNOTH, 
      >              S, XJLMO, XJLMOR2, XHLMO,
@@ -1298,22 +1477,39 @@ C***   End of SHORTRAY Block
      >              COLIA, COLIB, COLIC, COLIW, DELTAX, 
      >              BCORE, DBDR, XIMINUS, BPDONE, XLAMK,
      >              DJDSMO, DJDOMO,
+     >              DJDSMOD, bALOTri, DJDSMOU, DJDSMOL,
      >              FULFIL0, FULFIL1, BPLOT, BPLOT2, IPLOT, 
      >              IW_COLIMO_F, IW_COLIMO_G, IW_COLIMO_G2, BSTATIC, 
      >              CLMOETA, CLMOOPA, XHID, 
-     >              RADIUS2, EPSG(1,ITACT), GEPSB, GEPSBO,  
+     >              RADIUS2, EPSCUR, GEPSB, GEPSBO,  
      >              XHOM, XHOMO(ITACT), XNOM, XNOMO(ITACT),
      >              EDDIHOUTP, EDDINOUTP, 
-     >              EDDIHOUTOP(ITACT), EDDINOUTOP(ITACT), IWARNJMNEG)
+     >              EDDIHOUTOP(ITACT), EDDINOUTOP(ITACT), IWARNJMNEG,
+     >              EPSPRV)
 
 ***    Calculate Integrals over Frequency
           IF (IT .EQ. ITMAX) THEN
+C***  EDDIMIX FREQ (A. Mang, 2026-10): per-frequency eps: FREQUINT integrates the previous frequency (EDDIGO)
+            IF (BFQ) THEN
+              EPSFQ(1:ND) = EPSKO(1:ND,ITMAX)
+            ELSE
+              EPSFQ(1:ND) = EPSG(1:ND,ITMAX)
+            ENDIF
             IF ( K .EQ. 0) THEN
               WRITE (hCPR,'(A,I2)') 
      >          'Frequency Integration always from COLIMO'
             ENDIF
-            CALL FREQUINT (K, FWEIGHTL, XLAMK, XLAMKOLD,
-     >               XLAMBDA,
+C***  JWARN (A. Mang, 2026-10): warning when moment and ray-by-ray J-bar of a line differ: ray-by-ray J-bar of the active lines, same weights
+C***    as the moment J-bar in FREQUINT (XJL = ray r^2 J of this iteration)
+            IF (BJWRAY) THEN
+              DO NL=1, MAXLIN
+                IF (LIND(NL) .EQ. 0) CYCLE
+                DO L=1, ND
+                  XJLRAYM(L,NL) = XJLRAYM(L,NL) + XJL(L)*PWEIGHT(NL)
+                ENDDO
+              ENDDO
+            ENDIF
+            CALL FREQUINT (K, FWEIGHTL, XLAMK, XLAMKOLD, XLAMBDA,
 C***        Take J and H from COLIMO
      >               XJLMO, XJLMO_OLD(1,ITMAX), 
      >               XHLMO, XHLMO_OLD(1,ITMAX),
@@ -1322,6 +1518,7 @@ C***        Take J and H from COLIMO
      >               INDFEACT, SIGMAACT, MAXFEACT, LASTFE,
      >               OPAK, ETAK, OPAFEI, ETAFEI, IFENUP, IFELOW,
 C***                Take Diagonal Weights from COLIMO
+     >               DJDSMOD, bALOTri, DJDSMOU, DJDSMOL,
      >               DJDSMO, DJDOMO, DJDSMO_OLD, DJDOMO_OLD,
      >               WEIGHT, N, POPNUM,
      >               XKLOLD(1,ITMAX), XNLOLD(1,ITMAX),
@@ -1331,9 +1528,10 @@ C***                Take Diagonal Weights from COLIMO
      >               ETANOTH, OPA, THOMSON, T, ETAKOLD,
      >               QLFOLD, QLHOLD, OPAKHOLD, 
      >               EDDIHOUTOLD, EDDIHINOLD, XHID, FWEIGHT,
-     >               OPAO, THOMSONO,
+     >               OPAO, THOMSONO, OPAFE,
      >               SUMJ, SUMJW, SUMDJDSC, SUMDJDSCW, SC, SCO,
      >               XJCINT, FWTEST, XJLMEAN, XJFEMEAN, 
+     >               XLAMAPPMEAN, XLAMAPPUMEAN, XLAMAPPLMEAN,
      >               HTOTL, HTOTND, HTOTNDCOR,
      >               ARAD, ACONT, ATHOM,
      >               XJTOTL, XKTOTL, XNTOTL, WFELOW, WFENUP, FTCOLI,
@@ -1348,6 +1546,7 @@ C***                Take Diagonal Weights from COLIMO
      >               FTFE, IVERS_FE_EXPFAC, LPLOT_WCHARM, GAMMACOLI,
      >               OPAROSS, OPALAMBDAMEAN, 
      >               GAMMAT, UNLU_TAUMAX, UNLU_TAUMAX2, TEFF,
+     >               EPSFQ, 
 C*** die folgenden SKALAREN Parameter werden ausgereicht, weil sie sonst
 C*** ueberschrieben werden!!!!???
      >               XNUEK, XNUEKOLD, XNUEKOLDOLD)
@@ -1363,6 +1562,7 @@ C***   Save old Quantities (Dimensioned with NIT) for next Frequency
           EDDIFO(1:ND,IT)      = EDDIF(1:ND)
           XJLMO_OLD(1:ND,IT)   = XJLMO(1:ND)
           EDDIGO(1:ND-1,IT)    = EDDIG(1:ND-1)
+          IF (BFQ) EPSKO(1:ND,IT) = EPSKF(1:ND,IT)
           XHLMO_OLD(1:ND-1,IT) = XHLMO(1:ND-1)
           EDDIHOUTO(IT)        = EDDIHOUT
           EDDIHINO(IT)         = EDDIHIN
@@ -1469,7 +1669,8 @@ C***  Save old EDDIEs to file fort.<NCHANE>
      >                EDDIHOUT, EDDIHIN, EDDINOUT, EDDININ,
      >                BCLEERR, CMODE, XHI, XHO, EPSG(1,ITMAX), 
      >                XHOM, XNOM, 
-     >                EDDIHOUTP, EDDINOUTP)
+     >                EDDIHOUTP, EDDINOUTP,
+     >                BFQ, EPSKF(1,ITMAX))
         ENDIF
 
 C***  Store XJLMOR2 in XJLO and write XJLO to file (if necessary)
@@ -1508,14 +1709,14 @@ C***  Switching down of EPSG in small steps, not more than -20%
 
 C***  Output of Maximum Opacity
       WRITE (hCPR,*)
-      WRITE (hCPR,'(A, A,I6, A,1P,E12.3, A,E10.3, A,F10.3)')
+      WRITE (hCPR,'(A, A,I6, A,1P,E12.3, A,E10.3, A,E10.3)')
      >  'Maximum Opacity at Depth 1: ', 
      >  'K=', IOPAMAX1_K, 
      >  ';  Lambda=', OPAMAX1_LAMBDA, 
      >  ';  Opacity=', OPAMAX1, 
      >  ';  Delta-Tau (Opa*Delta_R)=', OPAMAX1 * (RADIUS(1)-RADIUS(2))
       WRITE (hCPR,*)
-      WRITE (*,'(A, A,I6, A,1P,E12.3, A,E12.5, A,F12.5)')
+      WRITE (*,'(A, A,I6, A,1P,E12.3, A,E12.5, A,E12.5)')
      >  'COLI> Maximum Opacity at Depth 1: ', 
      >  'K=', IOPAMAX1_K, 
      >  ';  Lambda=', OPAMAX1_LAMBDA, 
@@ -1616,7 +1817,8 @@ C            ENDIF
 
 
 C***  Setup FF_INFO
-      CALL SETUP_FF(FF_INFO, XLAM0, ALN,
+      IF (OPL == 'NEW' .OR. OPL == 'CORE') 
+     >   CALL SETUP_FF(FF_INFO, XLAM0, ALN,
      >              XLAM_FINE_START, XLAM_FINE_END, IFF_N, KSPACE, 
      >              IFF_DK, IFF_MAX)
 
@@ -1632,7 +1834,7 @@ C***  -- new by wrh 28-Jan-2011
       ENDDO
 
       IF (.NOT. bNewLoop) THEN
-        CALL WMODCOLI(XJCINT, FWTEST, ARAD, ACONT, ATHOM, ND, NF,
+                CALL WMODCOLI(XJCINT, FWTEST, ARAD, ACONT, ATHOM, ND, NF,
      >              RADIUS, ENTOT, RSTAR,
      >              XJFEMEAN, SIGMAINT, LASTFE, 
      >              HTOTL, HTOTND, HTOTNDCOR, 
@@ -1641,13 +1843,26 @@ C***  -- new by wrh 28-Jan-2011
      >              DBDTINT, DBDTOPAINT, DBDTINT_M, DBDTOPAINT_M,
      >              OPASMEAN, OPASMEANTC, OPAPMEAN, QFJMEAN,
      >              SMEAN, OPAJMEAN, OPAJMEANTC,
-     >              QOPAHMEAN, EDDIHOUTJMEAN, HTOTOUTMINUS, LASTIND,
+     >              QOPAHMEAN, EDDIHOUTJMEAN, HTOTOUTMINUS,LASTINDAUTO,
      >              FERATUL, FERATLU, BCOLIP, EPSGMAX,
-     >              FTFE, EMCOLI, FF_INFO, IFF_DK, IFF_MAX,
-     >              IFF_WCHARM, OPALAMBDAMEAN, TOTOUT, bKALPHA,
-     >              ALPHAF, RHO, XMU, TAUROSS, OPAROSS)
-        CALL STORE_FF(MODHEAD, JOBNUM, ND, NDDIM, 
-     >                FF_INFO, IFF_DK, IFF_MAX, IFF_WCHARM)
+     >              FTFE, EMCOLI, OPALAMBDAMEAN, TOTOUT, bKALPHA,
+     >              ALPHAF, RHO, XMU, TAUROSS, OPAROSS, OPC)
+
+C***  Write the FFASSET file for ALO-LINE versions NEW or CORE
+         IF (OPL == 'NEW' .OR. OPL == 'CORE') THEN
+            CALL STORE_FF(MODHEAD, JOBNUM, ND, NDDIM,
+     >                  FF_INFO, IFF_DK, IFF_MAX, IFF_WCHARM)
+            WRITE (0,'(A,F6.0,A,F6.0)') 'File FFASSET written, '//
+     >                   ' XLAM_FINE_START=', XLAM_FINE_START, 
+     >                   ' XLAM_FINE_END=', XLAM_FINE_END 
+         ELSE
+C***        Delete an old FFASSET file from a previous run, if existing
+            INQUIRE (FILE='FFASSET', EXIST=bFFEXIST)
+            IF (bFFEXIST) THEN
+              OPEN (hFF, FILE='FFASSET', STATUS='OLD')
+              CLOSE (hFF, STATUS='DELETE')
+            ENDIF
+         ENDIF
       ENDIF
 
 C***  Laserversion 2 : same as 1, but the laserlines are additionally
@@ -1685,6 +1900,18 @@ C***    This is necessary when Model is started with Temperature
 C***    Corrections. The first COLIs and STEALs are omitted
   100 CONTINUE
 
+C***  JWARN (A. Mang, 2026-10): warning when moment and ray-by-ray J-bar of a line differ: summary
+      IF (BJWRAY) CALL PRI_JWARN (NJWARN, NJWLINE, JWI, JWR, NJWTOP,
+     >                     JWLIMIT, LEVEL, NDIM, VELO, VDOP, ND)
+C***  EDDIMIX FREQ (A. Mang, 2026-10): eps used per frequency, replaces the EMIX table
+      IF (BFQ .AND. BCOLIP .AND. NEKFREQ .GT. 0)
+     >  CALL PRI_EPSK (ND, NEKBIN, NEKHIST, EKMIN, EKMAX, EKLMAX,
+     >                 NEKGT1, NEKFREQ, VELO, VDOP, ITMAX, JOBNUM)
+C***  EDDIMIX FREQ (A. Mang, 2026-10): eps(lambda) at three depths -> eddimix.plot
+      IF (BFQ .AND. BCOLIP .AND. NEKFREQ .GT. 0)
+     >  CALL PLOT_EPSK (ND, NLB, EKSPEC, VELO, VDOP, TAUROSS,
+     >                  JOBNUM, MODHEAD)
+
 C***  UPDATING THE MODEL HISTORY
       CALL COLIHIST (MODHIST, MAXHIST, JOBNUM, BCOLIP, 
      >               ITSTART, ITMAX, BSHORT, IVERS, 
@@ -1694,7 +1921,9 @@ C***  UPDATING THE MODEL HISTORY
       IF (BELIFI) THEN
         CALL CLOSMS (7, IERR)
       ENDIF
-      CALL CLOSMS (3, IERR)
+      CALL CLOSMS (hMODEL, IERR)
+      IF (OPL == 'COLI') 
+     >  CALL CLOSMS (hALO, IERR)
       IF ((.NOT. BSHORT) .AND. (.NOT. bNewLoop)) THEN
         CALL CLOSMS (NCHANE, IERR)
       ENDIF

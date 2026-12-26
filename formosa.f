@@ -5,7 +5,11 @@
      >        DENSCON, FILLFAC, TAURCONT, ZERO_RATES, RCON, NDIM, XMDOT)
 C***********************************************************************
 C***  CALLED FROM FORMAL, READS THE MODEL FILE
+C***  LEVEL DISSOLUTION: the selection of elements is taken from the
+C***  first model (record LEVDISS); it can be overridden in FORMAL_CARDS
 C***********************************************************************
+
+      USE COMLEVELDISS
  
       DIMENSION XDATA(MAXXDAT), ABXYZ(NATOM)
       DIMENSION XJC(2),EDDI(2),xlambda(2)
@@ -115,6 +119,9 @@ C***  CONTAINING "HELIUM" AS THE ONLY ELEMENT
          ENDIF
       ENDIF
  
+C***  LEVEL DISSOLUTION: default selection from the (first) MODEL file
+      IF (IMOD .EQ. 1) CALL LDREADMS (3+M)
+
       CALL CLOSMS(3+M,  IERR)
 
       RETURN

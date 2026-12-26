@@ -22,7 +22,7 @@ C*******************************************************************************
 
       PARAMETER (BNORM = .TRUE.)
 C      PARAMETER (NMAX = 560)  old version before split
-      PARAMETER (NMAX = 2002)
+      PARAMETER (NMAX = 2560)
 
       DIMENSION A(NDIM,NDIM),IK(NMAX),JK(NMAX)
       DIMENSION CNORM(NMAX), RNORM(NMAX)

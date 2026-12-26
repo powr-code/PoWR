@@ -10,10 +10,17 @@ C***  NON-LTE CONTINUOUS OPACITY AT GIVEN FREQUENCY FOR ALL DEPTH POINTS
 C***  OPTIMIZED VERSION OF SUBR. COOP, CALLED FROM MAIN PROGRAM CMF
 C***  This version (23-Mar-2007) assumes that KODAT positions
 C***  (i.e. KODATIND) give the atomic number (NCORECHARGE)
+C***  LEVEL DISSOLUTION (Hubeny, Hummer & Lanz 1994) is accounted for
+C***  if BLEVELDISS is set (CARDS option DISSOLVED-LEVELS, see COMLEVELDISS)
 C***********************************************************************
+
+      USE COMLEVELDISS
+C***  Functions of the level dissolution (see module COMLEVELDISS)
+      LOGICAL, EXTERNAL :: LDELEM
+      REAL, EXTERNAL :: XNEFFLD, OCCPROBP
  
 C***  MAXIMUM ION CHARGE WHICH MAY OCCUR
-      PARAMETER ( MAXION = 27 )
+      PARAMETER ( MAXION = 31 )
 
       DIMENSION NCHARG(N),WEIGHT(N),ELEVEL(N),EION(N)
       DIMENSION NOM(N)
@@ -32,6 +39,9 @@ C***  MAXIMUM ION CHARGE WHICH MAY OCCUR
       DIMENSION XDATA(MAXXDAT)
       CHARACTER(10), DIMENSION(N) :: LEVEL
       LOGICAL XRAYS, KSHELL
+C***  LEVEL DISSOLUTION FOR THE CURRENT CONTINUUM (selected element)
+      LOGICAL BLDKON
+      REAL, DIMENSION(2) :: ENEUTLD
 
       LOGICAL BPLOT,BPLOT2,BFCALC
 
@@ -43,7 +53,7 @@ C***  tiefenabh. clumping nach goetz
       DIMENSION DENSCON(ND)
 
 C***  Dimension of the core-charge data locally provided here
-      PARAMETER (MAXATOMDIM = 26)
+      PARAMETER (MAXATOMDIM = 30)
       DIMENSION KODATIND(MAXATOMDIM)
       
       REAL :: XLAM, W, W3
@@ -163,14 +173,30 @@ C***  FOR ALL CONTINUA WITH  (EDGE .LE. WU)
             NUP=KONTNUP(KON)
             LOW=KONTLOW(KON)
             EDGE=ELEVEL(NUP)+EION(LOW)-ELEVEL(LOW)
+            SIGMATH=EINST(LOW,NUP)*1.E-18
 ccc         in der folgenden Zeile W --> WU verbessert (?) - wrh  6-Dec-2006 
-            IF (WU .LT. EDGE) GOTO 17
+            IF (WU .LT. EDGE) THEN
+               IF (.NOT. BLEVELDISS) GOTO 17
+               IF (.NOT. LDELEM(NOM(LOW), KODAT, MAXATOM)) GOTO 17
+C***           LEVEL DISSOLUTION: PSEUDO-CONTINUUM BELOW THE EDGE, 
+C***           restricted to frequencies beyond the first line of the 
+C***           series; cross section extrapolated from the threshold 
+C***           with the hydrogenic slope. The depth-dependent dissolved
+C***           fraction is applied below in the depth loop.
+               ZZ = FLOAT(NCHARG(LOW)+1)
+               IF (XNEFFLD(EDGE-WU, ZZ) .LE. XNEFFLD(EDGE, ZZ) + 1.) 
+     >            GOTO 17
+               CALL PHOTOCS (SIGMA1I(KON),SIGMATH,EDGE,EDGE,ALPHA,SEXPO,
+     >                       ADDCON1, ADDCON2, ADDCON3, 
+     >                       IGAUNT,KON)
+               SIGMA1I(KON) = SIGMA1I(KON) * (EDGE/WU)**3
+            ELSE
+               CALL PHOTOCS (SIGMA1I(KON),SIGMATH,EDGE,WU,ALPHA,SEXPO,
+     >                       ADDCON1, ADDCON2, ADDCON3, 
+     >                       IGAUNT,KON)
+            ENDIF
             KHELP=KHELP+1
             KONTHLP(KHELP)=KON
-            SIGMATH=EINST(LOW,NUP)*1.E-18
-            CALL PHOTOCS (SIGMA1I(KON),SIGMATH,EDGE,WU,ALPHA,SEXPO,
-     >                    ADDCON1, ADDCON2, ADDCON3, 
-     >                    IGAUNT,KON)
  17      CONTINUE
       ENDIF
 
@@ -185,6 +211,15 @@ C***  LOOP OVER ALL DEPTH POINTS  --------------------------------------
       T32=TL*ROOTTL
 
       ENEL = RNE(L) * ENTOT(L) * DENSCON(L)  
+
+C***  LEVEL DISSOLUTION: DEPTH-DEPENDENT FACTORS OF THE OCCUPATION 
+C***  PROBABILITIES
+C***  (AND DENSITIES OF THE NEUTRAL PERTURBERS, IF SWITCHED ON)
+      IF (BLEVELDISS .AND. BFCALC) THEN
+         CALL OCCPREP (ENEL, TL, BETAPRE, ACORR, XCORR)
+         CALL LDNEUT (L, ND, N, POPNUM, ENTOT(L)*DENSCON(L), NOM, 
+     >                NCHARG, KODAT, MAXATOM, ENEUTLD)
+      ENDIF
  
 C***  BOUND-FREE  ******************************************************
 C***  I = LOW      J = UP
@@ -201,6 +236,25 @@ C***  RECIPROCAL STATISTICAL WEIGHT OF FREE ELECTRON
             WE=C3 * ENEL / T32
             G=WEIGHT(I)/WEIGHT(J)*WE*EXP(C1*(EDGE-WU)/TL)
             SIGMA=SIGMA1I(KONT)
+C***        LEVEL DISSOLUTION ONLY FOR THE SELECTED ELEMENTS
+            BLDKON = BLEVELDISS
+            IF (BLDKON) BLDKON = LDELEM(NOM(I), KODAT, MAXATOM)
+            IF (BLDKON) THEN
+C***           LEVEL DISSOLUTION: ONLY THE UNDISSOLVED FRACTION WLOW OF 
+C***           LEVEL I; BELOW THE EDGE: DISSOLVED FRACTION OF THE UPPER 
+C***           STATES (HHL94, Eq. 2.10) TIMES WLOW
+               ZZ = FLOAT(NCHARG(I)+1)
+               WLOW = OCCPROBP(XNEFFLD(EDGE,ZZ), ZZ, BETAPRE,ACORR,XCORR,
+     >                         ENEUTLD)
+               IF (WU .LT. EDGE) THEN
+                  FDISS = WLOW - OCCPROBP(XNEFFLD(EDGE-WU,ZZ), ZZ, 
+     >                                    BETAPRE, ACORR, XCORR, ENEUTLD)
+                  IF (FDISS .LE. 1.E-10) GOTO 5
+                  SIGMA = SIGMA * FDISS
+               ELSE
+                  SIGMA = SIGMA * WLOW
+               ENDIF
+            ENDIF
             EMINDU=G*POPNUM(L,J)*SIGMA
 C***        Set emissivities zero if both levels are equal (=POPMIN)
             IF (POPNUM(L,I) .EQ. POPNUM(L,J)) EMINDU = .0

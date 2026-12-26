@@ -51,7 +51,7 @@ C***     ETACCK(L,K) = continuum emissivity incl. redistribution, no lines
 C***     ETACK (L,K) = continuum emissivity incl. redistributed line photons 
 C***     OPACK (L,K) = continuum opacity    incl. Thomson term 
 C***
-C***  Only onternally used:
+C***  Only internally used:
 C***     ETAK  (L,K) = true emissivity: continuum, in 2) + sum of lines 
 C***     ETANCK(L,K) = internal storage of emissivity without Thomson
 C***********************************************************************
@@ -123,6 +123,10 @@ C***  THE FREQUENCY RANGES (BOTH, CMF AND OBS. FRAME) ARE EXTENDED
 C***      BY ONE HALF BANDWIDTH, MULTIPLIED WITH THE FOLLOWING FACTORS:
       BWEXRED = 2.
       BWEXBLU = 1.5
+C-----------------------------------------------------------------
+C***  LASER safety in FORMCMF:
+C***     restrict Total Opacity to > PARALAS * CONTINUUM
+      PARALAS = 0.01
 C-----------------------------------------------------------------
  
 C***  Switch for adding lines (incl. iron bands) - else only continuum 
@@ -279,10 +283,9 @@ C***      Do not evaluate PHI for more than 10 Dopplerwidths
             OPAK(L,K) = OPAK(L,K) + OPAL(L,IBLEND) * PHIX
             ETAK(L,K) = ETAK(L,K) + ETAL(L,IBLEND) * PHIX
               
-   13     CONTINUE
-   14   CONTINUE
+   13     CONTINUE ! end of L-loop (depth points)
+   14   CONTINUE ! end of IND-loop (line index)
 
-       
         IF (BIRONLINES) THEN
 C***       IRON: CHECK FOR ACTIVE BOUND-BOUND TRANSITIONS OF GENERIC ION
            CALL FECHECK (XLAMREF, INDRB, IFRBSTA, IFRBEND, LASTFE,
@@ -344,7 +347,14 @@ C***      Initialize ETACK with coherent scattering
           ETACK(L,K) = ETANOTH(L) + OPA(L) * THOMSON(L) * XJCIND(L)
    17   CONTINUE
 
-   12 CONTINUE
+C***    LASER safety:
+C***       restrict Total Opacity to > PARALAS * CONTINUUM
+        DO L=1, ND
+           OPAG = (PARALAS-1.0) * OPA(L)
+           OPAK(L,K) = AMAX1 (OPAG, OPAK(L,K))
+        ENDDO   
+
+   12 CONTINUE ! end of K loop (frequency index)
 
       IF (BIRONLINES .AND. bDDFECONVOL) THEN
 C***      Convolve iron line opacities and emissivities with

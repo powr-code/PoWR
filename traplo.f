@@ -5,14 +5,14 @@
      >                   ELEVEL,WEIGHT,EINST,NDIM,ABSWAV,BCONT,FUNIT, 
      >                   NMOD, LPSTA, LPEND, NPHI, XUNIT, 
      >                   BCALIBRATED, BAIRWAVELENGTH, RSTAR, 
-     >                   KODATIND, MAXATOM, NOM)
+     >                   KODATIND, MAXATOM, NOM, XMAXLIN)
 
 C**********************************************************************
 C***               DIRECT TRANSFER OF PLOT DATA                     ***
 C**********************************************************************
  
       DIMENSION DLAM(NFOBS),PROFILE(NFOBS),DLAMPLO(NFOBS)
-      DIMENSION XLAMLAP(NBLINE),INDLAP(NBLINE)
+      DIMENSION XLAMLAP(NBLINE),INDLAP(NBLINE), XMAXLIN(NBLINE)
       DIMENSION INDLOW(N),INDNUP(N),ELEVEL(N),WEIGHT(N)
       DIMENSION EINST(NDIM,NDIM)
       DIMENSION JOBNUM(NMOD)
@@ -287,6 +287,7 @@ C**********************************************************************
      >        EINST(NUP,LOW) * WEIGHT(NUP) / WEIGHT(LOW)
 C***      IDENT shall not be commented for H, He or if f-value > OSMIN
           BIDENT_ON = (F .GT. OSMIN) .OR.( KODATIND(NOM(LOW)) .LE. 2)
+          BIDENT_ON = BIDENT_ON .AND. XMAXLIN(NBL) .GT. .0
           IF (BIDENT_ON) THEN
               IDSTR = ' \IDENT '
           ELSE

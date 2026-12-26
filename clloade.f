@@ -2,7 +2,8 @@
      >                    EDDIF, EDDIG, ND, 
      >                    EDDIHOUT, EDDIHIN, EDDINOUT, EDDININ, 
      >                    BCLEERR, BCOLIP, XHI, XHO, EPSG, 
-     >                    XHOM, XNOM, EDDIHOUTP, EDDINOUTP)
+     >                    XHOM, XNOM, EDDIHOUTP, EDDINOUTP,
+     >                    BFREQ, EPSK)
 C**********************************************************************
 C***  Reads the old EDDIEs from file fort.<NCHANE>
 C***  If this file does not exist or is inappropriate (BCLEERR = .TRUE.)
@@ -13,6 +14,9 @@ C**********************************************************************
       DIMENSION EDDIA(NDEDDIA, NFRO)
       DIMENSION EDDIF(ND), EDDIG(ND-1)
       DIMENSION EPSG(ND)
+C***  EDDIMIX FREQ (A. Mang, 2026-10): per-frequency eps
+      DIMENSION EPSK(ND)
+      LOGICAL BFREQ
       CHARACTER NAME*8
       LOGICAL BCLEERR, BCOLIP
 
@@ -20,7 +24,7 @@ C***  In the first call of this routine, the EDDIMIX-Factors are read
 C***    (or set ZERO, if not present on old EDDI file)
       IF (NZE1 .EQ. 0) THEN
          IF (.NOT. BCLEERR) THEN
-            CALL READMS (NCHANE, EPSG, ND-1, 'EPSG    ', IERR)
+            CALL READMS (NCHANE, EPSG, ND-1, 'EPSG   ', IERR)
          ENDIF
          IF (BCLEERR .OR. IERR .EQ. -10) THEN
             DO L=1, ND-1
@@ -69,7 +73,13 @@ C***  Restore EDDIs if data is present
         XNOM     = EDDIA(NDA+8, NZE2)
         EDDIHOUTP= EDDIA(NDA+9, NZE2)
         EDDINOUTP= EDDIA(NDA+10, NZE2)
+        IF (BFREQ) THEN
+          DO L=1, ND-1
+            EPSK(L) = EDDIA(NDA+10+L, NZE2)
+          ENDDO
+        ENDIF
       ENDIF
 
       RETURN
       END
+

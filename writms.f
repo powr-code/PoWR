@@ -1,7 +1,7 @@
       SUBROUTINE WRITMS(ICHANNEL, !file handle 
      >                         X, !(fortran) variable that should be saved
      >                      NDIM, !size of variable (length of array)
-     >                      NAME, !index name in mass-storage file (must be <= 8 characters)
+     >                   NAMEARG, !index name in mass-storage file (must be <= 8 characters)
      >                  IKINDSTR, !kind string (use -1 for default kind)
      >                    IDUMMY, !unused integer dummy
      >                      IERR)
@@ -12,8 +12,14 @@ C************************************************************
       IMPLICIT NONE
 
       CHARACTER(8) :: BUFFER8, NAME
+      CHARACTER(*) :: NAMEARG
+
       INTEGER :: IKINDSTR, ICHANNEL, IDUMMY, IERR, NDIM
       REAL :: X
+
+C***  the input string-variable, which might have any length, is
+C***  augmented by blanks or truncated to 8 characters 
+      NAME = NAMEARG
 
       !IKINDSTR contains a string containing type and format
       ! first character defines the type, numbers following specifiy the kind

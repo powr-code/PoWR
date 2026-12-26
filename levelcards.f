@@ -3,7 +3,7 @@ C***************************************************************
 C***  creates LEVEL Cards from comparing DATOM with DATOM_OLD
 C***************************************************************
 
-      PARAMETER (NDIM = 1560)
+      PARAMETER (NDIM = 2560)
       CHARACTER*10 OLDLEVEL(NDIM), NEWLEVEL(NDIM)
       CHARACTER*80 LINE, OUTLINE(NDIM)
       CHARACTER*20 ACTPAR

@@ -26,7 +26,7 @@ C***    IRON
      >                 DFEINDR, SIGMAFE, OPAFE, ETAFE, IFENUP, IFELOW,
      >                 INDEXMAX, BFEMODEL, BNUEFE,
 C***    Approximate radiation fields
-     >                 LASTIND, XJLAPP, XJL, 
+     >                 LASTINDALL, LASTIND, NAUTO, KRUDAUT, XJLAPP, XJL, 
      >                 BXJLAPPNEW, BXJCAPPNEW, BNEWOPER, 
      >                 XJL_PLOTDATA, XJC_PLOTDATA_I, XJC_PLOTDATA_L, 
      >                 IPLOT_XJLAPP, IPLOT_XJCAPP, 
@@ -193,11 +193,19 @@ C***    No Opacity and Emissivity of Continuum
         OPA = 0.
         ETA = 0.
 C***    Reorder lines in sequence of increasing wavelengths
-        NLINE_NOFE = NLINE - LASTFE
+C***    Next line means: DRLINES included in ALO
+ccc        NLINE_NOFE = LASTIND + NAUTO
+        NLINE_NOFE = LASTIND
+
+ccc        write (0,*) 'BEFORE SEQLINE: NLINE_NOFE=', NLINE_NOFE
+
         CALL SEQLINECL(NLINE_NOFE, LINE, EINST, INDLOW,
      >         INDNUP, XLAMSOR, ELEVEL,
      $         NDIM, VDOP, CMFBAND, CLIGHT, XLAMMIN, XLAMMAX,
-     $         VELO1, EXLAM1, EXLAM2, MAXEXT )
+     $         VELO1, EXLAM1, EXLAM2, MAXEXT, LASTIND, NAUTO, KRUDAUT )
+
+ccc        write (0,*) 'AFTER SEQLINE: NLINE_NOFE=', NLINE_NOFE
+
 C***    Range of Extended Lines : All
         EXLAM1 = XLAMBDA(1)
         EXLAM2 = XLAMBDA(NF)
@@ -630,19 +638,19 @@ c     >        'Neg XJLAPP set to Zero: L, LINE=', L, LINE(LACT)
         ENDIF
 
 C***  Output of K
-        IF (K .GT. KOUT) THEN
-          IF (BFIRSTITER .AND. L .EQ. 1) THEN
-            IF (K .EQ. KSTART) THEN
-              WRITE (0,'(5X,A)') 
-     >          'Fine Grid used in XJAPP'
-              WRITE (0,'(5X,A6,1X,A6,1X,A13)') 
-     >          'K', 'K-DONE', 'LAMBDA'
-            ENDIF
-            WRITE (0,'(5X,I6,1X,I6,1X,F13.3)') 
-     >        K, NK, XLAMK
-          ENDIF
-          KOUT = KOUT + 20000
-       ENDIF
+c        IF (K .GT. KOUT) THEN
+c          IF (BFIRSTITER .AND. L .EQ. 1) THEN
+c            IF (K .EQ. KSTART) THEN
+c              WRITE (0,'(5X,A)') 
+c     >          'Fine Grid used in XJAPP'
+c              WRITE (0,'(5X,A6,1X,A6,1X,A13)') 
+c     >          'K', 'K-DONE', 'LAMBDA'
+c            ENDIF
+c            WRITE (0,'(5X,I6,1X,I6,1X,F13.3)') 
+c     >        K, NK, XLAMK
+c          ENDIF
+c          KOUT = KOUT + 20000
+c       ENDIF
 
 C***  Calculate XJCAPP from XJC and XJCAPPNEW
       IF ( (FLOAT(K+1) .GT. XKCMAX      .AND. .NOT. BNEWINT) .OR. 

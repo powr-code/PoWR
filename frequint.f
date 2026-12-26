@@ -1,10 +1,10 @@
-      SUBROUTINE FREQUINT (K, FWEIGHTL, XLAMK, XLAMKOLD,    
-     >                   XLAMBDA, 
+      SUBROUTINE FREQUINT (K, FWEIGHTL, XLAMK, XLAMKOLD, XLAMBDA, 
      >                   XJL, XJLOLD, XHL, XHLOLD, 
      >                   OPAKOLD, NF, ND, NDDIM,
      >                   KONTACT, KONTAUP, DFKONT, LIND, PWEIGHT, 
      >                   MAXLIN, INDFEACT, SIGMAACT, MAXFEACT, LASTFE,
      >                   OPAK, ETAK, OPAFEI, ETAFEI, IFENUP, IFELOW,
+     >                   DJDSMOD, bALOTri, DJDSMOU, DJDSMOL,
      >                   DJDS, DJDO, DJDS_OLD, DJDO_OLD,
      >                   WEIGHT, N, POPNUM, XKLOLD,XNLOLD,
      >                   OPAKNOTH, ETAKNOTH, OPAKNOTHO, ETAKNOTHO,
@@ -12,11 +12,12 @@
      >                   ETANOTH, OPA, THOMSON, T, ETAKOLD,
      >                   QLFOLD, QLHOLD, OPAKHOLD,
      >                   EDDIHOUTOLD, EDDIHINOLD, XHID,
-     >                   FWEIGHT, OPAO, THOMSONO,
+     >                   FWEIGHT, OPAO, THOMSONO, OPAFE,
 C***  Temporary vectors
      >                   SUMJ, SUMJW, SUMDJDSC, SUMDJDSCW, SC, SCO, 
 C***             OUTPUT:
      >                   XJCINT, FWTEST, XJLMEAN, XJFEMEAN,
+     >                   XLAMAPPMEAN, XLAMAPPUMEAN, XLAMAPPLMEAN,
      >                   HTOTL, HTOTND, HTOTNDCOR,
      >                   ARAD, ACONT, ATHOM,
      >                   XJTOTL, XKTOTL, XNTOTL, WFELOW, WFENUP, FTCOLI,
@@ -31,7 +32,7 @@ C***       Unsoeld-Lucy:
      >                   FERATUL, FERATLU, ELEVEL, 
      >                   EMCOLI, FTFE, IVERS_FE_EXPFAC, LPLOT_WCHARM, 
      >                   GAMMACOLI, OPAROSS, OPALAMBDAMEAN, 
-     >                   GAMMAT, UNLU_TAUMAX, UNLU_TAUMAX2, TEFF,
+     >                   GAMMAT, UNLU_TAUMAX, UNLU_TAUMAX2, TEFF, EPSG, 
 C*** die folgenden SKALAREN Parameter werden ausgereicht, um den
 C*** Compiler-Bug seit Compaq Tru64 UNIX V5.0A (Ende 2000) zu umgehen
      >                   XNUEK, XNUEKOLD, XNUEKOLDOLD)
@@ -55,9 +56,13 @@ C***  C2 = 2 * H * C     ( CGS UNITS )
       DIMENSION XJCINT(ND,NF), FWTEST(NF)
       DIMENSION HTOTL(ND), XJTOTL(ND), XKTOTL(ND), XNTOTL(ND)
       DIMENSION ARAD(ND), ACONT(ND), ATHOM(ND)
-      DIMENSION XJFEMEAN(ND, LASTFE), XJLMEAN(NDDIM,MAXLIN)
+      DIMENSION XJFEMEAN(ND, LASTFE)
 
-      DIMENSION OPAK(ND), ETAK(ND)
+      REAL, DIMENSION(NDDIM,MAXLIN) :: XJLMEAN, XLAMAPPMEAN,
+     >                                 XLAMAPPUMEAN, XLAMAPPLMEAN
+      LOGICAL, INTENT(IN) :: bALOTri
+
+      DIMENSION OPAK(ND), ETAK(ND), OPAFE(ND)
       DIMENSION OPAKNOTH(ND), ETAKNOTH(ND)
       DIMENSION OPAFEI(ND,LASTFE), ETAFEI(ND,LASTFE)
       DIMENSION WFELOW(ND,LASTFE), WFENUP(ND,LASTFE)
@@ -66,6 +71,8 @@ C***  C2 = 2 * H * C     ( CGS UNITS )
       DIMENSION IFENUP(LASTFE), IFELOW(LASTFE)
       DIMENSION WEIGHT(N), POPNUM(ND,N), DJDS(ND), DJDO(ND), FTCOLI(ND)
       DIMENSION SC(ND), SCO(ND)
+
+      REAL, DIMENSION(ND) :: DJDSMOD, DJDSMOU, DJDSMOL
 
       DIMENSION DJDS_OLD(ND), DJDO_OLD(ND)
       DIMENSION WJC(ND,NF), DSDSC(ND), DJDSC(ND), DJDSCOLD(ND)
@@ -94,6 +101,7 @@ C***  ALI Acceleration terms
       LOGICAL :: BWCELAB, BCUTOFF, BCUTOFF2
       REAL :: HTOTND, XHID, EDDIHINOLD, HTOTNDCOR
 
+      REAL, DIMENSION(ND) :: EPSG
       SAVE 
 
 cccccc!!!!!!!!!! LTE test option: set radiation field to Blackbody!
@@ -131,7 +139,32 @@ C***  ADDING THE NEW XJL TO THE MEAN INTENSITY XJLMEAN (NORMAL LINES)
       DO NL=1, MAXLIN
         IF (LIND(NL) .EQ. 0) CYCLE
         DO L=1, ND
+C***       Note: The factor FWEIGHTL was missing here since we divide
+C***             by the integrated PWEIGHTs afterwards and can assume
+C***             that FWEIGHTL is roughly constant over a line
+C***             This has now been add, but its effect is minor
            XJLMEAN(L,NL) = XJLMEAN(L,NL) + XJL(L)*PWEIGHT(NL)
+C***       Freq.-integrated LAMBDASTAR operator for current line NL
+C***       The ALO at the current frequency is weighted with the
+C***       contribution of the considered line opacity (excluding iron) 
+C***       (at the current freq.) over the sum of all line and true cont. contrib.
+           OPALFRAC = (OPAK(L) - OPAFE(L) - OPA(L)) /OPAKNOTH(L)
+           XLAMAPPMEAN(L,NL) = XLAMAPPMEAN(L,NL) 
+     >       + DJDSMOD(L) * OPALFRAC * PWEIGHT(NL)
+           IF (bALOTri) THEN
+             IF (L < ND) THEN
+               OPALFRAC = (OPAK(L+1) - OPAFE(L+1) - OPA(L+1)) 
+     >           /OPAKNOTH(L+1)
+               XLAMAPPUMEAN(L,NL) = XLAMAPPUMEAN(L,NL) 
+     >           + DJDSMOU(L) * OPALFRAC * PWEIGHT(NL)
+             ENDIF
+             IF (L > 1) THEN
+               OPALFRAC = (OPAK(L-1) - OPAFE(L-1) - OPA(L-1)) 
+     >           /OPAKNOTH(L-1)
+               XLAMAPPLMEAN(L,NL) = XLAMAPPLMEAN(L,NL) 
+     >           + DJDSMOL(L) * OPALFRAC * PWEIGHT(NL)
+             ENDIF
+           ENDIF
         ENDDO
       ENDDO
 
@@ -219,6 +252,9 @@ C***       DERIV. OF S WITH RESPECT TO LOW AND NUP
             DSDFENUP(L,IND) = DSDOPA(L)*DOPAIDNUP + DSDETA(L)*DETAIDNUP
 
 C***       ADD DERIV. AT THE NEW FREQUENCY TO DERIV. OF J
+cccc        ansander - 2026-06-05 -- use new ALO also for iron lines
+c            DJDLOW = DJDSMOD(L) * DSDFELOW(L,IND)
+c            DJDNUP = DJDSMOD(L) * DSDFENUP(L,IND)
             DJDLOW = DJDS(L) * DSDFELOW(L,IND)
             DJDNUP = DJDS(L) * DSDFENUP(L,IND)
 
@@ -332,6 +368,7 @@ C           ENDIF
       ENDIF
 
 C***  Determine minimum of 1.-EXP(-TAU), if requested
+c***   note by ansander @ 2026-06-05: new ALO not yet implemented, would require DJDSMOD_OLD
       IF (OPC .EQ. 'DIAGMIN') THEN
         DLEFT_MIN  = (XNUEKOLD - XNUE2) / (XNUE3 - XNUE2)
         DRIGHT_MIN = 1. - DLEFT_MIN
@@ -388,6 +425,8 @@ C***        Deriv. of J with resp. to Sc at the current Frequency
 C***          In this version DIAGTAU, the Scharmer-weight factor DJDSC is first 
 C***            convertet into a kinf of TAU before averaged over the fine grid
 C***            The back conversion is made in SUBR. FREQUNORM
+C***            note by ansander @ 2026-05-06 use new ALO also for continua
+cc              DJFO = DJDSMOD(L)*DSDSC(L)
               DJFO = DJDS(L)*DSDSC(L)
 C!!!              Operator without Opacity Correction
 C!!!              DJFO = DJDS(L)
@@ -406,14 +445,20 @@ C***        In this version the averaging is made directly with DJDSC
 C***        WARNING: DERIVATIVE TERM UNCLEAR !!!
             ELSE IF (OPC .EQ. 'DIAG') THEN
 C***          Scale DJDSC with ratio of Source funktions
+C***          note by ansander @ 2026-05-06 use new ALO also for continua
+cc              DJDSC(L) = DJDSMOD(L)*DSDSC(L)
               DJDSC(L) = DJDS(L)*DSDSC(L)
 C!              IF (DJDSC(L) .LT. 0.) DJDSC(L)=0.
 
             ELSE IF (OPC .EQ. 'DIAGNC') THEN
 C***          B) Add Deriv. at the actual Frequency
+C***          note by ansander @ 2026-05-06 use new ALO also for continua
+cc              DJDSC(L) = DJDSC(L) + DJDSMOD(L)*DSDSC(L)
               DJDSC(L) = DJDSC(L) + DJDS(L)*DSDSC(L)
               IF (DJDSC(L) .LT. 0.) DJDSC(L)=0.
             ELSE IF (OPC .EQ. 'DIAGMIN') THEN
+C***          note by ansander @ 2026-05-06 use new ALO also for continua
+cc              DJFO = DJDSMOD(L)
               DJFO = DJDS(L)
 C***          Special WCHARM plot
               IF (L .EQ. LPLOT_WCHARM) THEN
@@ -421,6 +466,8 @@ C***          Special WCHARM plot
               ENDIF
             ELSE IF (OPC .EQ. 'NONE') THEN
               DJDSC(L) = 0.
+            ELSE IF (OPC .EQ. 'OAB' .OR. OPC .EQ. 'LOCAL') THEN
+C*            nothing needs to be prepared in coli 
             ELSE
               WRITE (0,*) 'Unknown Version OPC = ', OPC
             ENDIF
@@ -653,9 +700,15 @@ C+C***    Contributions of the Continuum
 
          HTOTL(L) = HTOTL(L) + XHLOLD(L)*FWMID
          IF (BCOLIRAY) THEN
-              XNTOTL(L) = XNTOTL(L) + XNLOLD(L)*FWMID
+cc             XNTOTL(L) = XNTOTL(L) + XNLOLD(L)*FWMID
+cc             Always take N at interstices!  7-Oct-2026
+            XNTOTL(L) = XNTOTL(L) + 0.5*(XNLOLD(L)+XNLOLD(L+1))*FWMID
+
          ELSE
-              XNTOTL(L) = XNTOTL(L) + XHLOLD(L)*EDDIGO(L)*FWMID
+cc             XNTOTL(L) = XNTOTL(L) + XHLOLD(L)*EDDIGO(L)*FWMID
+cc             previous line was wrong!  7-Oct-2026
+            XNTOTL(L) = XNTOTL(L) + EDDIGO(L) 
+     >          *(XHLOLD(L)+0.5*EPSG(L)*(XJLOLD(L)+XJLOLD(L+1)))*FWMID
          ENDIF
 
       END DO

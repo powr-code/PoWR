@@ -10,9 +10,8 @@
      >                    QOPAHMEAN, EDDIHOUTJMEAN, 
      >                    HTOTOUTMINUS, LASTIND, 
      >                    FERATUL, FERATLU, BCOLIP, EPSGMAX, 
-     >                    FTFE, EMCOLI, FF_INFO, IFF_DK, IFF_MAX_MS,
-     >                    IFF_WCHARM, OPALAMBDAMEAN, TOTOUT, bKALPHA,
-     >                    ALPHAF, RHO, XMU, TAUROSS, OPAROSS)
+     >                    FTFE, EMCOLI, OPALAMBDAMEAN, TOTOUT, bKALPHA,
+     >                    ALPHAF, RHO, XMU, TAUROSS, OPAROSS, OPC)
 C****************************************************************
 C*** Handles all MODEL write (MSWRIT) statements from COLI
 C***  only called by COLI main program
@@ -22,7 +21,7 @@ C****************************************************************
 
       INTEGER, PARAMETER :: TINYINT = SELECTED_INT_KIND(2)
 
-      INTEGER, INTENT(IN) :: ND, NF, LASTFE, IFF_MAX_MS
+      INTEGER, INTENT(IN) :: ND, NF, LASTFE
 
       REAL, DIMENSION(ND) :: ARAD, ACONT, ATHOM,
      >                       RADIUS, ENTOT,
@@ -39,22 +38,17 @@ C****************************************************************
       REAL, DIMENSION(LASTFE,ND) :: FERATLU, FERATUL
       REAL, DIMENSION(ND,LASTFE) :: XJFEMEAN, FTFE, WFELOW, WFENUP
       REAL, DIMENSION(NF) :: EMCOLI, FWTEST
-      REAL, DIMENSION(10) :: FF_INFO
-C      INTEGER, DIMENSION(IFF_MAX_MS) ::  IFF_DK
-      INTEGER(KIND=TINYINT), DIMENSION(IFF_MAX_MS) :: IFF_DK   !erst, wenn MS-Storage aktualisiert
-      INTEGER(KIND=TINYINT), DIMENSION(IFF_MAX_MS,ND) :: IFF_WCHARM
       
       REAL, DIMENSION(ND), INTENT(IN) :: TAUROSS, OPAROSS
 
-      INTEGER :: L, INDF, NCOLIP, LASTIND, IND, INDFE, IDUMMY, IERR,
-     >           IFF_N_MS
+      INTEGER :: L, INDF, NCOLIP, LASTIND, IND, INDFE, IDUMMY, IERR
       REAL :: EDDIHOUTJMEAN, DBDTINT_M, DBDTOPAINT_M, OPARNDM,
      >        DBDTOPAINT, DBDTINT, OPARND, RSTAR, HTOTOUTMINUS,
-     >        TOTOUT, HTOTND, HTOTNDCOR
+     >        TOTOUT, HTOTND, HTOTNDCOR, DELTAC
 
       LOGICAL :: BCOLIP, bKALPHA
       
-      CHARACTER(8) :: NAME, CKIND
+      CHARACTER(8) :: NAME, CKIND, OPC
 
 C***  NORMALIZE AND SAVE XJC'S
       DO INDF=1, NF
@@ -69,9 +63,13 @@ C!!!               WJC(L,INDF) = WJC(L,INDF)/FWTEST(INDF)
                WJC(L,INDF) = 0.
             ENDIF
          ENDDO
+
          WRITE (NAME,'(A3,I4)') 'XJC', INDF
          CALL WRITMS 
      >        (3, XJCINT(1, INDF), ND, NAME, -1, IDUMMY, IERR)
+
+C***     Do NOT write WJCs is not needed, e.g. if OPC='OAB'
+         IF (OPC(:4) .NE. 'DIAG') CYCLE
          WRITE (NAME,'(A3,I4)') 'WJC', INDF
          CALL WRITMS 
      >        (3,    WJC(1, INDF), ND, NAME, -1, IDUMMY, IERR)
@@ -129,9 +127,11 @@ C           AND DIAGONAL WEIGHTS 'WFELOW' AND 'WFENUP'
          WRITE (NAME,'(A3,I4)') 'WFU', INDFE
          CALL WRITMS 
      >        (3, WFENUP(1, INDFE), ND, NAME, -1, IDUMMY, IERR)
-         WRITE (NAME,'(A3,I4)') 'FTF', INDFE
-         CALL WRITMS
-     >        (3, FTFE(1, INDFE), ND, NAME, -1, IDUMMY, IERR)
+C***     FTFE is for tests only and not used in other programs
+C***     therefore it is not written to the MODEL anymore - wrh 17-May-2023
+ccc         WRITE (NAME,'(A3,I4)') 'FTF', INDFE
+ccc         CALL WRITMS
+ccc     >        (3, FTFE(1, INDFE), ND, NAME, -1, IDUMMY, IERR)
       ENDDO
 
 C***  Radiative Rates for Iron superlevels

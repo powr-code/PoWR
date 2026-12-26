@@ -1,7 +1,8 @@
       SUBROUTINE NEXTJOB (JOBNUM,JOBMAX,MODHIST,LAST,CORMAX,EPSILON,
      $                    NEWWRC,MOREJOBS,CONVERG,NOEXTRAP, NOCON, 
      >                    BPRICORR, COREX, BCOREX, NCOLIP, BAG, BGFIN, 
-     >                    BAUTO_ABORT, FLUXEPS, ND, FLUXERR, IHSSTATUS)
+     >                    BAUTO_ABORT, FLUXEPS, ND, FLUXERR, IHSSTATUS, 
+     >                    DELAYED_XRAY, XDATA1)
 C**********************************************************************
 C***  CALLED FROM: STEAL
 C***  THIS SUBROUTINE DECIDES UPON THE NEXT JOB TO BE EXECUTED.
@@ -16,11 +17,11 @@ C**********************************************************************
 
       INTEGER, INTENT(IN) :: JOBNUM, JOBMAX, LAST, NEWWRC, NCOLIP, 
      >                       IHSSTATUS, ND
-      REAL, INTENT(IN) :: COREX, CORMAX, EPSILON, FLUXEPS
+      REAL, INTENT(IN) :: COREX, CORMAX, EPSILON, FLUXEPS, XDATA1
       REAL, DIMENSION(ND), INTENT(IN) :: FLUXERR
       LOGICAL, INTENT(INOUT) :: CONVERG, MOREJOBS
       LOGICAL, INTENT(IN) :: NOEXTRAP, NOCON, BPRICORR, BCOREX,
-     >                       BAG, BGFIN, BAUTO_ABORT
+     >                       BAG, BGFIN, BAUTO_ABORT, DELAYED_XRAY
       CHARACTER(8*LAST), INTENT(IN) :: MODHIST
 
       REAL, PARAMETER :: CORLIMIT = 1E-8 !used to avoid LOG if CORMAX = 0
@@ -164,7 +165,7 @@ C***  New Version for COLI
       ENDIF
        
 C***  Print out convergence criteria to cpr file
-      WRITE (hCPR,'(A,F10.6,A,F10.6,A)')
+      WRITE (hCPR,'(A,F10.4,A,F10.4,A)')
      >       'STEAL: current max. popnum corrections = ',
      >       CORMAX, ' (EPSILON=', EPSILON, ')'
       IF (FLUXEPS > 0.) THEN
@@ -227,9 +228,15 @@ C***  CONVERGENCE TEST
          ENDDO
 
          IF (bCONVCRIT) THEN
-            CALL REMARK ('STEAL: MODEL FINALLY CONVERGED!')
-            PRINT *, 'STEAL: MODEL FINALLY CONVERGED!'
-            NEXTNAME='MODEL'
+            IF (DELAYED_XRAY .AND. XDATA1 .EQ. .0) THEN
+               CALL REMARK ('STEAL: MODEL FINALLY CONVERGED, NOW X-rays')
+               PRINT *, 'STEAL: MODEL FINALLY CONVERGED, NOW X-rays'
+               NEXTNAME='DELAYED'
+            ELSE
+               CALL REMARK ('STEAL: MODEL FINALLY CONVERGED!')
+               PRINT *, 'STEAL: MODEL FINALLY CONVERGED!'
+               NEXTNAME='MODEL'
+            ENDIF
          ENDIF
       ENDIF
 
@@ -299,7 +306,14 @@ C***  BRANCH FOR NEXTJOB = MODEL (... FINALLY CONVERGED)
          CALL JSYMSET ('G1','MODEL')
          CONVERG=.TRUE.
       ENDIF
-      
+
+C***  BRANCH FOR NEXTJOB = WRCONT but with X-rays
+      IF (NEXTNAME == 'DELAYED') THEN
+         CALL REMARK ('STEAL: NEXTJOB=WRCONT')
+         PRINT *,'STEAL: NEXTJOB=WRCONT'
+         CALL JSYMSET ('G1','DELAYED')
+      ENDIF
+
 C***  MAX. NUMBER OF JOBS EXCEEDED? 
       IF (JOBNUM >= JOBMAX) THEN
          CALL REMARK ('STEAL: MAX. NUMBER OF JOBS EXCEEDED')

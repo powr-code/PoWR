@@ -482,7 +482,7 @@ C***  Analog arrays in Doppler units
                 IF (.NOT. BMICROTURB) THEN
                   DD_VMIC(L) = DD_VDOP(L,1)
                 ENDIF
-                DD_VMICDU = DD_VMIC(L) / VDOP
+                DD_VMICDU(L) = DD_VMIC(L) / VDOP
           ENDDO
       ENDDO
 

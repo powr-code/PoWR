@@ -1,93 +1,184 @@
-      SUBROUTINE TABREAD (ND,RADIUS,VELO,GRADI,T,ITAB)
+      SUBROUTINE TABREAD (NTABLE, MAXTABLE, RTABLE, VTABLE, RMAX, VFINAL,
+     >                    FSONICTA_CARDS, bOLDVELOTABLE, bNEWSONIC )
 C***********************************************************************
-C***  READS TEMPERATURE AND/OR VELOCITY STRUCTURE FROM FILE TAPE8=TABLE ********
-C***  ITAB = 0: NO TABLE INPUT (DEFAULT)
-C***  ITAB = 1: INPUT OF TABULATED TEMPERATURE STRUCTURE T(R)
-C***  ITAB = 2: INPUT OF TABULATED VELOCITY FIELD V(R)
-C***  ITAB = 3: INPUT OF T(R) AND V(R)
+C***  READS VELOCITY STRUCTURE FROM FILE TAPE8=TABLE ********
+C***  Called from: WRSTART if bVELOTABLE = .true.
 C***********************************************************************
  
-      REAL RADIUS(ND),VELO(ND),GRADI(ND),T(ND)
-      REAL R(70),V(70),G(70),TH(70),IP(70)
-      CHARACTER KARTE*80
- 
-      DO 10 L=1,70
-   10 IP(L)=0
- 
-      OPEN (8,FILE='TABLE', STATUS='UNKNOWN')
-    1 READ(8,2, END=99) KARTE
-    2 FORMAT(A)
+      REAL, DIMENSION(MAXTABLE) :: RTABLE, VTABLE
+      CHARACTER KARTE*80, ACTPAR*20 
+      LOGICAL bOLDVELOTABLE, bNEWSONIC
+      INTEGER, PARAMETER :: hOldMODEL = 9   
+      REAL FSONICTA_CARDS
 
-      IF (KARTE(:1) .EQ. '*' ) GOTO 1
-      IF (KARTE(:5).EQ.'TABLE') THEN
-         DECODE (80,11,KARTE) NRP,VTAB,TTAB
-   11    FORMAT (15X,I3,7X,F7.1,7X,F8.0)
-         IF (NRP.LE.0) THEN
-            CALL REMARK ('NO TABLE INPUT')
-            STOP 'ERROR'
-            ENDIF
-         IF (NRP.GT.70) THEN
-            CALL REMARK ('NR TAB PTS .GT. 70')
-            STOP 'ERROR'
-            ENDIF
-         GOTO 1
-      ENDIF
-      IF (KARTE(:7).EQ.'ENDGRID') GOTO 30
- 
-C***  DECODE INPUT
-      DECODE (80,12,KARTE) L,R(L),V(L),G(L),TH(L)
-   12 FORMAT (I5,4F10.5)
-      IP(L)=1
+C***  There are two branches: 
+C***       (a) input from file TABLE
+C***       (b) input from old MODEL file
+
+      IF (bOLDVELOTABLE) GOTO 20
+
+C*****************************************
+C***  Branch (a): input from file TABLE
+C*****************************************
+
+      OPEN (8,FILE='TABLE', STATUS='OLD', ERR=90)
+      I=0
+    1 READ(8,'(A)', END=10) KARTE
+      IF (KARTE(1:1) .EQ. '*' .OR. KARTE .EQ. '') GOTO 1
+      CALL SARGC (KARTE, NPAR)
+      IF (NPAR .LT. 2) GOTO 92 
+
+      I = I + 1
+      IF (I .GT. MAXTABLE) GOTO 93
+
+      CALL SARGV (KARTE, 1, ACTPAR)
+      READ (ACTPAR, '(F20.0)', ERR=91) RTABLE(I)
+      CALL SARGV (KARTE, 2, ACTPAR)
+      READ (ACTPAR, '(F20.0)', ERR=91) VTABLE(I)
+
       GOTO 1
-   30 CONTINUE
-      CLOSE (8)
-C***  END INPUT
- 
-      PRINT 31, VTAB,TTAB
-   31 FORMAT (1H1,//,20X,' TABULAR INPUT OF THE VELOCITY AND/OR TEMPERATURE
-     $ URE STRUCTURE',/,20X,63(1H=),//,10X,
-     $ 'VELOCITY UNIT =',F8.1,10X,'TEMPERATURE UNIT=',F9.0,//,10X,
-     $                                    '  NO   RADIUS    VELOCITY   GRAD
-     $ RADIENT   TEMPERATURE',//)
-      DO 33 L=1,NRP
-      PRINT 32, L,R(L),V(L),G(L),TH(L)
-   32 FORMAT (10X,I4,4F11.5)
-      IF (IP(L).NE.1) THEN
-         CALL REMARK ('GRID POINT MISSING')
-         STOP 'ERROR'
-         ENDIF
-   33 CONTINUE
- 
-C***  INTERPOLATION OF THE TABLE GRID
-C***  TEMPERATURE STRUCTURE T(R)
-      IF (TTAB.GT.0.0) THEN
-      ITAB=1
-      DO 51 L=1,ND
-      REF=RADIUS(L)
-      CALL LIPO (F,REF,TH,R,NRP)
-   51 T(L)=F*TTAB
-      END IF
-C***  VELOCITY FIELD V(R)
-      IF (VTAB.GT.0.0) THEN
-      IF (ITAB .GT. 0) THEN
-         ITAB=3
-      ELSE
-         ITAB=2
+
+C***  end of TABLE reached
+   10 CONTINUE
+      NTABLE = I
+      IF (NTABLE .LT. 20) GOTO 94
+
+C***  Re-arrange table in sequence of decreasing radial points
+      IF (RTABLE(NTABLE)-RTABLE(1) .GT. .0) THEN
+         DO I=1, NTABLE/2
+            RSCRATCH = RTABLE(I)
+            VSCRATCH = VTABLE(I)
+            RTABLE(I) = RTABLE(NTABLE+1-I)            
+            VTABLE(I) = VTABLE(NTABLE+1-I)            
+            RTABLE(NTABLE+1-I) = RSCRATCH
+            VTABLE(NTABLE+1-I) = VSCRATCH
+         ENDDO
       ENDIF
-      DO 41 L=1,ND
-      REF=RADIUS(L)
-      CALL LIPO (F,REF,V,R,NRP)
-      VELO(L)=F*VTAB
-      CALL LIPO (F,REF,G,R,NRP)
-      GRADI(L)=F*VTAB
-   41 CONTINUE
-      END IF
- 
+
+C***  Check radial points for monotonic order 
+      DO I=1, NTABLE-1
+         ITEST=I
+         IF ((RTABLE(I+1)-RTABLE(I))*(RTABLE(NTABLE)-RTABLE(1)) 
+     >       .LE. .0) GOTO 95
+      ENDDO
+
+C***  Check velocity points for monotonic order 
+      DO I=1, NTABLE-1
+         ITEST=I
+         IF ((VTABLE(I+1)-VTABLE(I))*(VTABLE(NTABLE)-VTABLE(1)) 
+     >       .LE. .0) GOTO 96 
+      ENDDO
+
+C***  Shift the radial points such that the last (innermost) point is 1.0
+      DO I=1, NTABLE
+         RTABLE(I) = RTABLE(I) - RTABLE(NTABLE) + 1.0
+      ENDDO
+
+C***  if radial points do not cover RMAX --> fatal error
+      IF (RTABLE(1) .LT. RMAX) THEN
+         GOTO 98
+      ELSE
+C***  Table extends further than RMAX --> truncate table
+C***     find table value at RMAX
+         CALL SPLINPO (VTABLE_RMAX, RMAX, VTABLE, RTABLE, NTABLE)
+C***     Special feature requested by Andreas: no V scaling if VFINAL<=0
+         IF (VFINAL .LE. .0) VFINAL = VTABLE_RMAX
+         VSCALE = VFINAL / VTABLE_RMAX
+C***  cut from the table all radial points that are smaller than RMAX
+C***     find index of first element that is smaller than RMAX
+         L2 = ISRCHFLT(NTABLE, RTABLE, 1, RMAX)
+         RTABLE(1) = RMAX
+         VTABLE(1) = VFINAL
+C***     shift the remaining vectorelements up 
+         DO L=L2, NTABLE
+            RTABLE(L+2-L2) = RTABLE(L)
+            VTABLE(L+2-L2) = VTABLE(L) * VSCALE
+         ENDDO      
+           NTABLE = NTABLE + 1 - L2
+      ENDIF 
+
+      GOTO 30
+C************************************************
+
+   20 CONTINUE
+C******************************************
+C***  Branch (b): input from old MODEL file
+C******************************************
+
+      CALL OPENMS (hOldMODEL, IDUMMY, IDUMMY, 1, IERR)
+      CALL READMS (hOldMODEL, NTABLE,      1, 'NTABLE', IERR)
+      IF (IERR == -10) GOTO 97 
+      CALL READMS (hOldMODEL, RTABLE, NTABLE, 'RTABLE', IERR)
+      CALL READMS (hOldMODEL, VTABLE, NTABLE, 'VTABLE', IERR)
+      IF (.NOT. bNEWSONIC) CALL READMS 
+     >   (hOldMODEL, FSONICTA_CARDS, 1, 'FSON_CAR', IERR)
+      CALL CLOSMS (hOldMODEL, IERR)
+
+   30 CONTINUE
+C*******************************************
+C***  Write the velotable to the MODEL file
+C*******************************************
+      CALL OPENMS (3,IDUMMY,IDUMMY,1, IERR)
+      IFLAG = -1  !'default' flagging by default ;)
+      CALL WRITMS (3, NTABLE,      1, 'NTABLE', IFLAG, IDUMMY, IERR)
+      CALL WRITMS (3, RTABLE, NTABLE, 'RTABLE', IFLAG, IDUMMY, IERR)
+      CALL WRITMS (3, VTABLE, NTABLE, 'VTABLE', IFLAG, IDUMMY, IERR)
+      CALL WRITMS (3, FSONICTA_CARDS, 1, 'FSON_CAR', IFLAG, 
+     >             IDUMMY, IERR)
+      CALL CLOSMS (3, IERR)
+
+C***  regular exit:
       RETURN
 
-C***  ERROR EXIT:
-   99 CONTINUE
-      CALL REMARK ('NO ENDGRID FOUND')
-      STOP 'ERROR'
+C***  ERROR EXITS: ***************************************************
+   90 WRITE (0,*) '*** File TABLE not found'
+      GOTO 99
+
+   91 WRITE (0,*) '*** ' // ACTPAR(:IDX(ACTPAR)) //
+     >      ' cannot be decoded as floating-point number'
+      GOTO 99
+
+   92 WRITE (0,*) '*** File TABLE: line ' // KARTE(:IDX(KARTE)) //
+     >            ' has not enough (two) parameters' 
+      GOTO 99
+
+   93 WRITE (0,*) '*** File TABLE has more entries than allowed:'
+      WRITE (0,'(A, I6)') '*** MAXTABLE = ', MAXTABLE
+      GOTO 99
+
+   94 WRITE (0,*) '*** File TABLE has too few entries:'
+      WRITE (0,'(A, I6)') '*** NTABLE = ', NTABLE
+      GOTO 99
+
+   95 WRITE (0,*) '*** Radial points are not in monotonic order:'
+      WRITE (0,'(A, G20.5)') '*** RTABLE(1) = ', RTABLE(1)
+      WRITE (0,'(A, G20.5, A, I6)') 
+     >           '*** RTABLE(I) = ', RTABLE(ITEST), ' at I=', ITEST
+      WRITE (0,'(A, G20.5, A, I6)') 
+     >           '*** RTABLE(I) = ', RTABLE(ITEST+1), ' at I=', ITEST+1
+      WRITE (0,'(A, G20.5)') '*** RTABLE(NTABLE) = ', RTABLE(NTABLE)
+      GOTO 99
+
+   96 WRITE (0,*) '*** velocity points are not in monotonic order:'
+      WRITE (0,'(A, G20.5)') '*** VTABLE(1) = ', VTABLE(1)
+      WRITE (0,'(A, G20.5, A, I6)') 
+     >           '*** VTABLE(I) = ', VTABLE(ITEST), ' at I=', ITEST
+      WRITE (0,'(A, G20.5, A, I6)') 
+     >           '*** VTABLE(I) = ', VTABLE(ITEST+1), ' at I=', ITEST+1
+      WRITE (0,'(A, G20.5)') '*** VTABLE(NTABLE) = ', VTABLE(NTABLE)
+      GOTO 99
+
+   97 WRITE (0,*) '*** OLD VELOTABLE requested, but no such data exist' 
+     >            // ' on old MODEL file'
+      GOTO 99
+
+   98 WRITE (0, '(A)') '*** ERROR: TABLE does not reach till RMAX'
+      WRITE (0, '(A,F10.2)') '*** largest R in table: ', RTABLE(1)
+      WRITE (0, '(A,F10.2)') '*** RMAX from CARDS   : ', RMAX
+      WRITE (0, '(A)') '*** --> either reduce RMAX accordingly'
+      WRITE (0, '(A)') '***     or provide a TABLE thet extends further'
+      GOTO 99
+
+   99 STOP '*** FATAL ERROR detected by subroutine TABREAD'
 
       END

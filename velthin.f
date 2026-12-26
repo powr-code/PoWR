@@ -8,15 +8,18 @@
      >                    XMU,     !mean particle mass per depth point
      >                    VTURB,   !turbulence velocity (hydrostatic part only) in km/s
      >                    ThinCard,    !CARDS line with HYDROSTATIC INTEGRATION (for parameters)
-     >                    CRITERION    !return velocity criterion
-     >                   )
+     >                    CRITERION,  !return velocity criterion
+     >                    bVELOTABLE )
 C*******************************************************************************
 C***  INITIALIZATION OF THE VELOCITY-FIELD VECTOR VELO(L) 
+C***  similar to INITVEL, but, in contrast:
 C***  IN THE INNER PART, THE CORRECT HYDROSTATIC EQUATION IS INTEGRATED,
 C***  ACCOUNTING FOR THE DEPTH-DEPENDENT SCALE HEIGHT ACCORDING TO THE
 C***  GIVEN TEMPERATURE STRATIFICATION AND THE R**2 - SCALING OF GRAVITY
 c***  MAJOR REVISION by Andreas Sander (Feb. 2012)
 C***  detailed documentation of the first part is given in Sander et al. (2015)
+C***  Branch added for tabulated wind velocity field instead of beta law
+C***   switch: bVELOTABLE = .TRUE. wrh 15-Nov-2024
 C*******************************************************************************
   
       IMPLICIT NONE
@@ -27,7 +30,7 @@ C*******************************************************************************
       !Note: XMU is now an array, earlier versions used only XMASS = XMU(ND)
       REAL, DIMENSION(ND), INTENT(IN) :: T, RADIUS, XMU, GEFFL
       !Do not use INTENT(OUT) for VELO because outer part is read later on
-      REAL, DIMENSION(ND), INTENT(INOUT) :: VELO     
+      REAL, DIMENSION(ND), INTENT(INOUT) :: VELO
       CHARACTER(8), DIMENSION(ND), INTENT(OUT) :: CRITERION
       CHARACTER(80), INTENT(IN) :: ThinCard
 
@@ -40,7 +43,7 @@ C*******************************************************************************
 
       INTEGER :: I, J, IMIN, ICON, ICONOLD, K, L, MAXIT, IMAXBETA,
      >           NONMONO, NEXTRA, NSameRcon, LOszil, IE, NPAR, IERR, 
-     >           LL, Lguess, LEnforcerNeeded, INMS, INME, NDHELP
+     >           LL, Lguess, LEnforcerNeeded, INMS, INME, NDHELP 
       REAL :: DGP, GRAD1, GRAD2, BPL, DR, H, RM, TMID, Q, HCONST, Vcon,
      >        VA, VMAX, S, ST, GRADIN, Vdummy, VINT, VCUR, VFINAL, DXX,
      >        VMIN, BETA, VPAR1, VPAR2, RCON, HSCALE, FPLAST, FPMAX, H0,
@@ -50,22 +53,28 @@ C*******************************************************************************
      >        RINT, RIN, XMUCUR, Hlast, RBETAMIN, RCONSTART, P, VAM,
      >        GEFF, GEFFR, A2SUML, A2, DA2DR, BETACON, VOFF, RONSET,
      >        RCONMAXguess, RCONMAXnow, tempREAL, fsonic, DVDR, VSOUND,
-     >        VMINUSA, VMINUSAM, DELTAB, VL,
+     >        VMINUSA, VMINUSAM, DELTAB, VL, 
      >        GRADRCONMIN, GRADRCONMAX
+      REAL :: TEFF_DUMMY, XMASS_DUMMY
       LOGICAL :: bConFound, bConPointConv, bRFbi, bSmoothVelo, bDEBUG,
      >           bUseSonicConnectionCriterion, bForceMonotonic, bRUKU,
      >           bFailsafe, bPrintVelo, bFullHD, bSMOCO, bTestMono, 
      >           bNewSonic
 
-      REAL, EXTERNAL :: DELTAGRTHIN, VELOBETA
+      REAL, EXTERNAL :: DELTAGRTHIN, VELOBETA, WRVEL
 
       !Common block VELPAR needed to transfer velocity parameters
       ! This routine updates VPAR1, VPAR2, RCON
       COMMON /VELPAR/ VFINAL,VMIN,BETA,VPAR1,VPAR2,RCON,HSCALE,
      >                 BETA2, BETA2FRACTION, VPAR1_2, VPAR2_2
 
+C***  if wind velocity law is specified as a table in file TABLE:
+      LOGICAL bVELOTABLE
+
       !Numerical constants
       INTEGER, PARAMETER :: MAXCONIT = 99    !Maximum iterations for connection point search (was 20)
+      INTEGER, PARAMETER :: MAXMONOIT = 20   !Maximum passes for enforcing a monotonic velocity
+      INTEGER :: IMONOIT
       REAL, PARAMETER :: EXPMAX = 500        !Maximum exponent for velocity scaling (prevent overflow)
       REAL, PARAMETER :: RCONACC = 1.E-6     !Accuracy for RCON
       REAL, PARAMETER :: RFACC = 1.E-12      !Accuracy for Regula Falsi Call
@@ -93,6 +102,16 @@ C*******************************************************************************
       bFullHD = .FALSE.
       bRUKU = .TRUE.
       fsonic = 1.
+      bDEBUG = .FALSE.  
+
+C***  Tabulated velocity field:  
+C***    connection-point handling done in CONNECT_VELOTABLE
+C***    make sure that VELTHIN does not interfere below that range
+C**     by setting fsonic to an unrealistically high value
+      IF (bVELOTABLE) THEN
+         bUseSonicConnectionCriterion = .TRUE.
+         fsonic = 10.
+      ENDIF
 
       IF (ND > NDTHINMAX) THEN
         WRITE (hCPR,'(A)') 'VELTHIN: FATAL ERROR ******'
@@ -213,7 +232,9 @@ c     >        SQRT(A2SUM(L+1))/1.E5, VELO(L+1)
               IMIN = L+1
               EXIT hydrostat
             ENDIF
-            VELO(L) = DVDR * DR
+c            VELO(L) = DVDR * DR   
+c           corrected by wrh  7-Dec-2024
+            VELO(L) = DVDR * DR + VELO(L+1)  
           ENDIF
         ELSE
 C***      uses hydrostatic formula with exp split        
@@ -291,7 +312,9 @@ C***      and check if we can still go lower from there
 C***  Ensure monotonic increase of the velocity
 C***  note: this applies only to the hydrostatic part, i.e. from index IMIN
       IF (.NOT. bForceMonotonic) GOTO 16
+      IMONOIT = 0
    15 Continue
+      IMONOIT = IMONOIT + 1
 C***  Copy all points to help vectors, omitting those which are non-monotonic      
       LL = 0
       DO L=IMIN, ND
@@ -311,6 +334,20 @@ C***  Copy all points to help vectors, omitting those which are non-monotonic
       NDHELP = LL
 
       IF (NDHELP .EQ. ND-IMIN+1) GOTO 16 ! all points are (now) monotonic
+C***  Failsafe: the interpolation might not remove all non-monotonic
+C***    points (e.g. if neighboring good points have equal velocities),
+C***    which would cause an endless loop. After MAXMONOIT passes, the
+C***    velocity is enforced to increase strictly outwards by a minimum 
+C***    step (as for the case that only one good point exists, see below)
+      IF (IMONOIT > MAXMONOIT) THEN
+        WRITE (hCPR,'(A,I3,A)') 'VELTHIN: WARNING - monotonic '
+     >    // 'stratification not reached after ', MAXMONOIT, 
+     >    ' interpolation passes; enforced by minimum velocity steps'
+        DO L=ND-1, IMIN, -1
+          IF (VELO(L) <= VELO(L+1)) VELO(L) = VELO(L+1) * 1.001
+        ENDDO
+        GOTO 16
+      ENDIF
 C***  If not, then replace all points by their interpolated value      
 C***    (trivially, points which had been copied will not change)
       DO L=ND-1, IMIN, -1
@@ -333,6 +370,15 @@ C***       Linear extrapolation is applied for these point(s)
 
    16 CONTINUE
 
+C***  bvelotable: Tabulated wind field *********************************
+      IF (bVELOTABLE) THEN 
+         CALL CONNECT_VELOTABLE (T, RADIUS, VELO, ND, RSTAR, RMAX, GEFFL,
+     >            XMU, VTURB, IMIN, TEFF_DUMMY, XMASS_DUMMY, 
+     >            'VELTHIN')
+         RETURN
+      ENDIF
+C***  *******************************************************************
+      
       RCONMAX = RADIUS(IMIN+1)+0.9*(RADIUS(IMIN)-RADIUS(IMIN+1))
 
       DO I=ND, 1, -1
@@ -378,7 +424,7 @@ cc     >     VELO(ICON-1:ND), RADIUS(ICON-1:ND), ND-ICON+2)
         MAXIT = MAXCONIT
         Vcon = VMIN
       ENDIF
-            
+      
       RCONSTART = RCON
       RCONOLD = RCON
       NSameRcon = 0
@@ -800,5 +846,3 @@ C      CALL SPLINPOX(Vcon,RCON,VELO,RADIUS,ND)
 
       RETURN
       END
-
-

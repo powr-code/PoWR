@@ -1,20 +1,24 @@
       SUBROUTINE DECSTAR (MODHEAD, FM, RSTAR, VDOP, RMAX, TTABLE, 
      >                    NDDIM, OLDTEMP, MAXATOM, NATOM, ABXYZ, KODAT,
-     >                    VPLOT, ATMASS, XDATA, MAXXDAT, OLDFGRID, 
+     >                    VPLOT, GPLOT, ATMASS, XDATA, MAXXDAT, OLDFGRID, 
      >                    THIN, ThinCard, GLOG, GEFFLOG, GEDD, bSaveGEFF,
      >                    XMSTAR, WRTYPE, TAUMAX, TAUACC,
      >                    bTauFix, BTWOT, TFAC, DENSCON_LINE, BLACKEDGE, 
      >                    bOLDSTART, RadiusGridParameters, XMDOT, XLOGL,
      >                    RTRANS, BTAUR, DENSCON_FIX, MASSORIGIN, 
      >                    LRTinput, ELEMENT, bOldStratification, 
-     >                    bHYDROSOLVE, GEddFix, 
-     >                    MLRELATION, NC, VTURB, 
+     >                    bHYDROSOLVE, GEddFix, MLRELATION, NC, VTURB, 
      >                    bOLDRAD, RADGAMMASTART, fHYDROSTART, 
      >                    bFULLHYDROSTAT, bGAMMARADMEAN, GEFFKEY,
-     >                    bGREYSTART, XLAMBLUE, MDOTINPUT, LTESTART)
+     >                    bGREYSTART, XLAMBLUE, MDOTINPUT, LTESTART, 
+     >                    DRLINES_CARD, bVELOTABLE, FSONICTA_CARDS, 
+     >                    bOLDVELOTABLE, bNEWSONIC)
 C***********************************************************************
 C***  DECODES INPUT CARDS, CALLED FROM WRSTART
 C***********************************************************************
+
+C***  LEVEL DISSOLUTION SWITCH BLEVELDISS (used in FGRID)
+      USE COMLEVELDISS
  
       IMPLICIT NONE
 
@@ -34,12 +38,13 @@ C***  Operating system:
 
       REAL :: FM, RSTAR, VDOP, RMAX, RTRANS, TEFF, 
      >          TMIN, TMODIFY, TFAC,
-     >          VMIN, VFINAL, BETA, VPAR1, VPAR2,
+     >          VMIN, VFINAL, BETA, VPAR1, VPAR2,  
      >          RCON, HSCALE, BETA2, BETA2FRACTION,
-     >          VPAR1_2, VPAR2_2, fHYDROSTART,
+     >          VPAR1_2, VPAR2_2, fHYDROSTART, FSONICTA_CARDS,
      >          XMDOT, XMSTAR, XMSTARG, XLOGL,
      >          ABUND, ABREST, DENSUM, SUM,
-     >          XHY, YHE, XC, XO, tempREAL, VTURB, XLAMBLUE, XMDOTTRANS
+     >          XHY, YHE, XC, XO, tempREAL, VTURB, XLAMBLUE, XMDOTTRANS,
+     >          SCRATCH
 
       INTEGER :: NDDIM, MAXATOM, NATOM, MAXXDAT,
      >           MASSORIGIN, NPAR, IDXA, IDX,
@@ -50,25 +55,27 @@ C***  Operating system:
       REAL, DIMENSION(MAXXDAT) :: XDATA
       INTEGER, DIMENSION(MAXATOM) :: KODAT
       INTEGER, DIMENSION(8) :: DTVALUES
-      LOGICAL :: LTESTART, TTABLE, SPHERIC, 
-     >           OLDTEMP, VPLOT, OLDFGRID,
+      LOGICAL :: LTESTART, TTABLE, SPHERIC, bVELOTABLE,
+     >           OLDTEMP, VPLOT, GPLOT, OLDFGRID,
      >           ABMASS,ABNUMB,THIN, BTWOT, RMAX_IN_RSUN, BTAUR
       LOGICAL, INTENT(OUT) :: bSaveGEFF, bOLDSTART, bGREYSTART,
      >                        bOldStratification, bTauFix, 
      >                        bHYDROSOLVE, 
      >                        bFULLHYDROSTAT, bGAMMARADMEAN, bOLDRAD
-      LOGICAL bCalcGLOGfromM, bLRTcomplete
+      LOGICAL bCalcGLOGfromM, bLRTcomplete, bOLDVELOTABLE, bNEWSONIC
       CHARACTER(100) :: MODHEAD
       CHARACTER(8)  :: DAT, TIM, GEFFKEY
+      CHARACTER TIM1*8, TIM2*10
       CHARACTER(80) :: KARTE, ACTPAR, NEXTPAR, ThinCard
       CHARACTER(2)  :: WRTYPE
-      CHARACTER(20) :: ACTPAR2
+      CHARACTER(20) :: ACTPAR2, ACTPAR3
       CHARACTER(10) :: SYS, NODE, REL, VER, MACH
       CHARACTER(33) :: HOST
       CHARACTER*(*) :: DENSCON_LINE
       CHARACTER(10), DIMENSION(NATOM) :: ELEMENT
       CHARACTER(80), DIMENSION(3) :: RadiusGridParameters     !contains all RADIUS-GRID CARDS (for subr. RGRID)
       CHARACTER(9) :: MLRELATION
+      CHARACTER*80 DRLINES_CARD
 
       REAL :: BLACKEDGE, DENSCON_FIX
       REAL :: GLOG, GEFFLOG, GEDD, q, QLOG, RADGAMMASTART
@@ -90,7 +97,10 @@ C***  Operating system:
 
 
 C***  DEFAULT VALUES **********
-      XDATA(1)=.0
+      XDATA =.0
+C***  XMM Xray band: 0.2 ... 12.0 keV
+      XDATA(9)  = 12.398/ 12.0
+      XDATA(10) = 12.398/ 0.2
       LTESTART=.FALSE.
       DO i=1, 3, 1
         RadiusGridParameters(i) = ' '
@@ -108,7 +118,15 @@ C***  DEFAULT VALUES **********
       DO NA=1,MAXATOM
         ABXYZ(NA)=0.
       ENDDO
+
+c***  obsolete! wrh 10-Nov-2024      
       TTABLE=.FALSE.
+C***  instead valid now:
+      bVELOTABLE = .FALSE. 
+      bNEWSONIC = .FALSE.
+      FSONICTA_CARDS = 1.0
+      bOLDVELOTABLE = .FALSE.
+
       SPHERIC=.TRUE.
       OLDTEMP=.FALSE.
       OLDFGRID = .FALSE.
@@ -138,6 +156,7 @@ C***  nedative default value indicates that GEFF has not been set in CARDS
       bSaveGEFF = .FALSE.    !Determines if GEFFLOG is fixed in the MODEL file
       bCalcGLOGfromM = .FALSE.
       bOLDSTART = .FALSE.   !true if OLDSTART CARDS option has been set
+      DRLINES_CARD = ''
 
 ccc   wrstart used the subroutine GREY for establishing the first tau-scale
 ccc   (Rosseland mean, continuum opacities only). Andreas Sander
@@ -179,24 +198,12 @@ C      MDOTINPUT = 4 :  LOG Q specified
 
 
 C***  CONSTRUCT MODEL HEADER  *********
-      IF (OPSYS .EQ. 'DEC/UNIX') THEN
-        CALL MY_DATE (DAT)
-C        CALL DATE_AND_TIME(VALUES=DTVALUES)
-C        WRITE(UNIT=DAT,FMT='(I4,"/",I2,"/",I2)') 
-C     >          DTVALUES(1), DTVALUES(2), DTVALUES(3)
-        CALL MY_CLOCK(TIM)
-      ELSE IF (OPSYS .EQ. 'CRAY') THEN
-        !CALL DATE (DAT)
-        CALL DATE_AND_TIME(VALUES=DTVALUES)
-        WRITE(UNIT=DAT,FMT='(I4,"/",I2,"/",I2)') 
-     >          DTVALUES(1), DTVALUES(2), DTVALUES(3)
-        !CALL DATE_AND_TIME(DATE=DAT)
-        CALL CLOCK(TIM)
-      ELSE
-        WRITE (0,*) 'OPSYS NOT RECOGNIZED'
-        WRITE (0,*) 'OPSYS=', OPSYS
-        STOP 'ERROR IN SUBR. DECSTAR'
-      ENDIF
+        CALL DATE_AND_TIME(DATE=TIM1, TIME=TIM2)
+        WRITE (DAT,'(A)') 
+     >       TIM1(3:4) // '/' // TIM1(5:6) // '/' // TIM1(7:8)
+        WRITE (TIM,'(A)') 
+     >       TIM2(1:2) // ':' // TIM2(3:4) // ':' // TIM2(5:6)
+
       MODHEAD='MODEL START'
       MODHEAD(13:)=DAT
       MODHEAD(25:)=TIM
@@ -244,9 +251,24 @@ C***  CHECK IF SYSTEM IS INSTALLED CORRECTLY
       CALL SARGV (KARTE, 1, ACTPAR)
       CALL SARGC (KARTE, NPAR)
 
-      IF (KARTE(:5) .EQ. 'TABLE') THEN
+      IF (ACTPAR .EQ. 'VELOTABLE') THEN
 C                         =====
-            TTABLE=.TRUE.
+          bVELOTABLE= .TRUE.
+          DO I=2, NPAR
+             CALL SARGV(KARTE,I,ACTPAR)
+             IF (ACTPAR .EQ. 'SONIC') THEN
+                bNEWSONIC = .TRUE.
+                IF (NPAR .GT. I) THEN
+                CALL SARGV(KARTE,I+1,ACTPAR)
+                READ (ACTPAR, '(F10.0)', IOSTAT=IERR) tempREAL                 
+                IF (IERR == 0) FSONICTA_CARDS = tempREAL
+                ENDIF
+             ENDIF
+          ENDDO
+
+      ELSEIF (ACTPAR(:7) .EQ. 'DRLINES' ) THEN
+C                              =======
+         DRLINES_CARD = KARTE
 
       ELSE IF ((KARTE(:4) == 'THIN') .OR.
      >         (KARTE(:9) == 'HYDROSTAT')) THEN
@@ -276,24 +298,43 @@ C***  23-Jan-2016
 C                            =========
             bGREYSTART = .TRUE.
             
+      ELSE IF (KARTE(:16) == 'DISSOLVED-LEVELS') THEN
+C                             ================
+C***        LEVEL DISSOLUTION (Hubeny, Hummer & Lanz 1994), see 
+C***        module COMLEVELDISS: additional frequency points (FGRID)
+            CALL LDDECODE (KARTE)
+
       ELSE IF (KARTE(:8) == 'OLDSTART') THEN
 C                            ========
             bOLDSTART = .TRUE.
 
-      ELSE IF (KARTE(:5) .EQ. 'OLD T') THEN
-C                              =====
-            OLDTEMP=.TRUE.
-            IF (KARTE(:9) .EQ. 'OLD T TAU') BTAUR = .TRUE.
+      ELSE IF (ACTPAR .EQ. 'OLD') THEN
+C                           ===
+           IF (NPAR .LT. 2) GOTO 93
+              CALL SARGV (KARTE, 2, ACTPAR2)
 
-      ELSE IF (KARTE(:9) .EQ. 'OLD FGRID') THEN
-C                              =========
-            OLDFGRID = .TRUE.
+           IF (ACTPAR2(:1) .EQ. 'T') THEN
+C                                =
+               OLDTEMP=.TRUE.
+               IF (NPAR .GT. 2) THEN
+                  CALL SARGV (KARTE, 3, ACTPAR3)
+                  IF (ACTPAR3 .EQ. 'TAU') BTAUR = .TRUE.
+C                                   ===
+               ENDIF
+            ELSEIF (ACTPAR2 .EQ. 'FGRID') THEN
+C                                 =====
+               OLDFGRID = .TRUE.
 
-      ELSE IF ((KARTE(:9) .EQ. 'OLD STRAT')
-                               !=========
-     >    .OR. (KARTE(:5) .EQ. 'OLD V')) THEN
-                                !=====   
-         bOldStratification = .TRUE.
+            ELSEIF (ACTPAR2 .EQ. 'VELOTABLE') THEN
+C                                 =========
+                   bOLDVELOTABLE = .TRUE. 
+
+            ELSEIF ((ACTPAR2(:5) .EQ. 'STRAT')
+C                                      =====
+     >          .OR. (ACTPAR2(:1) .EQ. 'V')) THEN
+C                                       =   
+                bOldStratification = .TRUE.
+            ENDIF
             
       ELSE IF (KARTE(:7) .EQ. 'TMODIFY') THEN
 C                              =======
@@ -320,9 +361,15 @@ C                              ========
             ENDIF
          ENDIF
 
-      ELSE IF (KARTE(:6) .EQ. 'PLOT V') THEN
-C                              ======
-            VPLOT=.TRUE.
+C*** Plot Options
+      ELSE IF (ACTPAR .EQ. 'PLOT') THEN
+C                           ======
+            CALL SARGV (KARTE, 2, ACTPAR2)
+            IF (ACTPAR2(1:1) .EQ. 'V') THEN
+               VPLOT=.TRUE.
+            ELSEIF (ACTPAR2(1:1) .EQ. 'G') THEN
+               GPLOT=.TRUE.
+            ENDIF
 
       ELSE IF (KARTE(:5) .EQ. 'RGRID') THEN
 C                              =====
@@ -634,8 +681,8 @@ C         Differential Emission Measure for X-rays
            CALL SARGV (KARTE, I+1, ACTPAR)
            READ (ACTPAR, '(F20.0)', ERR=92) XDATA(4)
            IF (XDATA(4) .NE. 1.5 .AND. XDATA(4) .NE. 2.5) THEN
-              WRITE (0,*) '*** SORRY, only values 1.5 or 2.5 permitted'
-              WRITE (0,*) '*** as exponents for diff. emmission measure'
+              WRITE (0,*) '*** Only values 1.5 or 2.5 permitted as'
+              WRITE (0,*) '*** exponents for diff. emmission measure'
               GOTO 92
            ENDIF
 C         Or second component
@@ -648,14 +695,41 @@ C         Or second component
           ELSEIF (ACTPAR .EQ. 'XRMIN2') THEN
             CALL SARGV (KARTE, I+1, ACTPAR)
             READ (ACTPAR, '(F20.0)', ERR=92) XDATA(7)
+C         Automatic adjustment of logLx/Lbol
+          ELSEIF (ACTPAR .EQ. 'LOGLXLBOL') THEN
+            CALL SARGV (KARTE, I+1, ACTPAR)
+            READ (ACTPAR, '(F20.0)', ERR=92) XDATA(8)
+          ELSEIF (ACTPAR .EQ. 'XSTART') THEN
+            CALL SARGV (KARTE, I+1, ACTPAR)
+            READ (ACTPAR, '(F20.0)', ERR=92) XDATA(9)
+C         In case X-range given in KEV: Lambda(ang)=12.398/E(keV)
+          ELSEIF (ACTPAR .EQ. 'XSTART_KEV') THEN
+            CALL SARGV (KARTE, I+1, ACTPAR)
+            READ (ACTPAR, '(F20.0)', ERR=92) XDATA(9)
+            IF (XDATA(9) .LE. 0.0) GOTO 94
+            XDATA(9)=12.398/XDATA(9)
+          ELSEIF (ACTPAR .EQ. 'XEND') THEN
+            CALL SARGV (KARTE, I+1, ACTPAR)
+            READ (ACTPAR, '(F20.0)', ERR=92) XDATA(10)
+          ELSEIF (ACTPAR .EQ. 'XEND_KEV') THEN
+            CALL SARGV (KARTE, I+1, ACTPAR)
+            READ (ACTPAR, '(F20.0)', ERR=92) XDATA(10)
+            IF (XDATA(10) .LE. 0.0) GOTO 94
+            XDATA(10)=12.398/XDATA(10)
           ENDIF
+
         ENDDO
 C       Check for consistency
         IF (XDATA(4) .GT. 0. .AND. XDATA(5) .GT. 0.) THEN
            WRITE (0,*) '*** SORRY, DIFF-EM-EXP does NOT allow 2nd XFILL'
            GOTO 92         
         ENDIF
-
+C       ENSURE THAT THE BOUNDARIES GO FROM LOWER TO HIGHER WAVELENGTHS
+        IF (XDATA(10) .LT. XDATA(9)) THEN
+           SCRATCH = XDATA(10)
+           XDATA(10) = XDATA(9)
+           XDATA(9) = SCRATCH
+        ENDIF
 C***  BLACK EDGE IN THE RADIATION FIELD FOR NEW-START
       ELSE IF (ACTPAR .EQ. 'JSTART') THEN
          LTESTART = .FALSE.
@@ -974,25 +1048,8 @@ C***  Calculate XMDOT from transformed mass-loss rate
      >     'if vmin is not high enough.'
       ENDIF
  
-C***  OPTION 'OLDTEMP' OVERWRITES OTHER OPTIONS:
-      IF (OLDTEMP) THEN
-         TTABLE=.FALSE.
-         SPHERIC=.FALSE.
-         TMIN=.0
-      ENDIF
-
-C***  OPTION 'TTABLE' OVERWRITES OTHER OPTIONS:
-      IF (TTABLE) THEN
-         SPHERIC=.FALSE.
-         TMIN=.0
-      ENDIF
-      
-
- 
 C***  COMPUTATION OF THE MASS FLUX
-      IF (FM .NE. .0) FM= 10.**FM
-      IF (XMDOT .NE. .0) FM= 10.**(XMDOT+3.02) /RSTAR/RSTAR
-
+      FM= 10.**(XMDOT+3.02) /RSTAR/RSTAR
      
       !Warning if full a_rad integration should be performed, but no good start is given
       IF (bFULLHYDROSTAT .AND. (.NOT. bOldStratification)
@@ -1157,6 +1214,16 @@ C***  ERROR EXITS ****************************************************
       WRITE (0,*)'DECSTAR: ERROR WHILE DECODING THE FOLLOWING LINE:'
       WRITE (0,*) KARTE
       STOP 'ERROR'
+
+   93 WRITE (0,*)'DECSTAR: SECOND KEYWORD MISSING OR INVALID'
+      WRITE (0,'(A)') 'THE ERROR OCCURED IN THE FOLLOWING LINE: '
+      WRITE (0,'(A)') KARTE(:IDX(KARTE))
+      STOP 'ERROR IN DECSTAR'
+
+   94 WRITE (0,*)'DECSTAR: RANGE IN KEV CANNOT INCLUDE 0'
+      WRITE (0,'(A)') 'THE ERROR OCCURED IN THE FOLLOWING LINE: '
+      WRITE (0,'(A)') KARTE(:IDX(KARTE))
+      STOP 'ERROR IN DECSTAR'
 
    97 WRITE (0,'(A)') '*** ERROR: PARAMETER MISSING'
       WRITE (0,'(A)') 'THE ERROR OCCURED IN THE FOLLOWING LINE: '

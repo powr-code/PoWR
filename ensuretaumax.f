@@ -90,8 +90,8 @@ C         !Parameters after here are only needed to call TAUSCAL
      >    IGAUNT,NOM,NF,                    !22
      >    XLAMBDA,FWEIGHT, TAUTHOM,         !25
      >    MAXATOM,SIGMATHK,SEXPOK,EDGEK,    !29
-     >    KODAT,KONTNUP,KONTLOW,LASTKON     !33
-     >    )
+     >    KODAT,KONTNUP,KONTLOW,LASTKON,     !33
+     >    bVELOTABLE)
 C***********************************************************************
 C***  THIS SUBROUTINE adjusts the velocity field such that the innermost
 C***   (=maximum) value of the Rosseland continuum optical depth has the
@@ -118,6 +118,8 @@ C***********************************************************************
       IMPLICIT NONE
       INCLUDE 'interfacebib.inc'
 
+      REAL VMIN_INT ! wrh 14-Oct-2025
+
       INTEGER, INTENT(IN) :: ND, NDDIM, NP, NPDIM, NATOM, JOBNUM,
      >                       N, NDIM, NF, MAXKONT, MAXATOM, LASTKON,
      >                       NCOLIP, NEWWRC, NTOLD
@@ -143,7 +145,7 @@ C***   the velocity calculation criterion
       CHARACTER(8), DIMENSION(ND), INTENT(INOUT) :: INCRIT, VCRIT     
 
       LOGICAL, INTENT(IN) :: bENSURETAUXMAX, bThinWind, bTauStrict, 
-     >                       bGEddFix, bUNLU, bTauMaxSafe
+     >                       bGEddFix, bUNLU, bTauMaxSafe, bVELOTABLE
       LOGICAL, INTENT(OUT) :: bTauUpdated
 
       INTEGER :: NDVALUE, NC
@@ -173,7 +175,7 @@ C***   the velocity calculation criterion
       !Internal variables
       INTEGER :: I, J, K, L, ITTAU, Nct, LastDAMP, IT_failsafe, LL,
      >           NA, IPAR, NPAR, LCON, LfM, LTMCM, NHYSTBAD, NTAUIV,
-     >           LCHECK, IERR
+     >           LCHECK, IERR, NHYSTBADCONV, LHYCON
       INTEGER, PARAMETER :: MAXMASSIT = 100   !Maximum number of mass iterations
       INTEGER, PARAMETER :: MAXITTAU  = 30    !Maximum number of iterations
       REAL, PARAMETER :: GEDDreduceMIN = 0.001  !Minimum GEDDreduce value
@@ -196,7 +198,7 @@ C***             ("HEAP variables" since dimension ND is formal parameter!)
       REAL :: ATMEAN, FM, STEPDAMP, RSTARSU, RNEL, XMSTARG,
      >        VFINAL, VMINCAND, BETA, BETA2, BETA2FRACTION, TAUCURMAX,
      >        VPAR1, VPAR2, HSCALE, VPAR1_2, VPAR2_2, FQLIMIT,
-     >        RCON, VMINOLD, VMINOLD2, CORLOG, VCON, ARADL, FQ,
+     >        RCON, VMINOLD, VMINOLD2, CORLOG, ARADL, FQ,
      >        TAUCHECK, TROLD, TROLD2, TAU23, R23, GEDDL,
      >        VMIN_over, VMIN_under, VMIN_min, VMIN_max, DARADDR,
      >        DAGRAVDR, RL, XLSTAR, XLSTARS, Qhopf, Qorg, 
@@ -242,6 +244,7 @@ C***  !contains all RADIUS-GRID CARDS (for subr. RGRID)
 C***  The following variables are just declared to call PRIMOD
       LOGICAL :: OLDTEMP, BTWOT, TTABLE, FALSEdummy
       REAL :: TFAC, TEFFdummy, ZEROdummy, ZEROdummy2
+      REAL :: FSONICTA, FSONICTA_CARDS
       INTEGER :: JOBNOLD, JOBNOLD2
       CHARACTER(100) :: MODHEAD, MODOLD, MODOLD2
 
@@ -405,8 +408,13 @@ C***  depth point is considered as "bad"
 C***  If the HYDROSTATIC INTEGRATION card is set with the FULL option,
 C***  one or more "bad" points will lead to a velocity update, regardless
 C***  of whether TAUMAX is accurate or not.
+C***  The connection point LHYCON (first interstice inside RCON) is
+C***  exempted: a "bad" connection point neither prevents convergence
+C***  (NHYSTBADCONV) nor forces a velocity update (wrh, 16-Nov-2026)
       HYSTGOOD = .TRUE.
       NHYSTBAD = 0
+      NHYSTBADCONV = 0
+      LHYCON = 0
       DO L=1, ND-1        
         IF (AMECH(L) > .0) THEN
            MECHRATIOLOG = LOG10(AMECH(L)/AGRAV(L))
@@ -417,18 +425,23 @@ C***    Only points inside of RCON are considered
 C***    Furthermore such points where AMECH plays a non-negligible 
 C***      role and therefore the situation is not really hydrostatic 
 C***      are also not considered  (MECHRATIOLOG check)
+C***    LHYCON = connection point: first (outermost) interstice inside RCON
+        IF (RI(L) < RCON .AND. LHYCON == 0) LHYCON = L
         IF (RI(L) < RCON .AND. MECHRATIOLOG < -2.) THEN
           HYSTRATIO = MIN(GAMMARADmax, ARAD(L)/AGRAV(L)) 
      >               + APRESS(L)/AGRAV(L) - 1.
           IF (ABS(HYSTRATIO) > HYSTACC) THEN
             HYSTGOOD(L) = .FALSE.
-            IF (bFULLHYDROSTAT) THEN
+            IF (bFULLHYDROSTAT .AND. L /= LHYCON) THEN
               ! Enforce TAUMAX iteration even with good TAUMAX if 
               ! hydrostatic equation is not fulfilled.
               ! (can be switched off with the "LOOSE" option)
+              ! (not for the connection point LHYCON)
               bForceTAUMAX = .NOT. bHYSTloose
             ENDIF
             NHYSTBAD = NHYSTBAD + 1
+C***        the connection point is exempted from the convergence criterion
+            IF (L /= LHYCON) NHYSTBADCONV = NHYSTBADCONV + 1
           ENDIF
           IF (bPrintHYST) THEN
             WRITE (hCPR,'(A, I3, 3X, F7.4, 2X, L1, 1(3X, F12.5))') 
@@ -437,7 +450,7 @@ C***      are also not considered  (MECHRATIOLOG check)
         ENDIF
       ENDDO      
       
-      IF (NHYSTBAD == 0 .AND. IHSSTATUS >= 0) THEN
+      IF (NHYSTBADCONV == 0 .AND. IHSSTATUS >= 0) THEN
 C***    Convergence criterion for HYDROSTATIC INTEGRATION:
 C***    If all the hydrostatic eq. is matched with the required
 C***    accuracy this convergence criterion is fulfilled
@@ -617,9 +630,9 @@ C***    => EXIT subroutine
 C***    Velocity field will be updated 
 C***    => print current TAUSCAL values and update criterion
         TMENFCRIT = 'TAU '
-        IF (bForceTAUMAX .AND. NHYSTBAD > 0) THEN
+        IF (bForceTAUMAX .AND. NHYSTBADCONV > 0) THEN
           WRITE (hCPR, FMT='(A, I3, A)') 'Hydrostatic equation not '
-     >      // ' fulfilled for ', NHYSTBAD, ' depth points.'
+     >      // ' fulfilled for ', NHYSTBADCONV, ' depth points.'
           TMENFCRIT = 'HYST'
         ENDIF
         WRITE (hCPR, FMT='(A,F10.5,A,I2,A,F10.5,2A)')
@@ -757,12 +770,16 @@ C***          MEAN option has been set on the HYDROSTATIC INTEGRATION card
                 ARADL = ARADmod(1)
                 AGRAVL = AGRAV(1)
               ELSEIF (RADIUS(L) < RI(ND-1)) THEN
-                CALL SPLINPOX(ARADL, RADIUS(ND-1), 
+C***            linear extrapolation from RI(ND-1) to RADIUS(ND), i.e. by
+C***            DR(ND-1)/2, with the slope at RI(ND-1)
+C***            (was: by DR(ND-1), slope at RADIUS(ND-1))
+C***            -- wrh + Claude, 4-Dec-2026
+                CALL SPLINPOX(ARADL, RI(ND-1), 
      >                        ARADmod, RI, ND-1, DFDX=DARADDR)
-                CALL SPLINPOX(AGRAVL, RADIUS(ND-1), 
+                CALL SPLINPOX(AGRAVL, RI(ND-1), 
      >                        AGRAV, RI, ND-1, DFDX=DAGRAVDR)
-                ARADL = ARADmod(ND-1) - DARADDR * DR(ND-1)
-                AGRAVL = AGRAV(ND-1) - DAGRAVDR * DR(ND-1)
+                ARADL = ARADmod(ND-1) - DARADDR * 0.5 * DR(ND-1)
+                AGRAVL = AGRAV(ND-1) - DAGRAVDR * 0.5 * DR(ND-1)
               ELSE
                 CALL SPLINPOX(ARADL, RADIUS(L), ARADmod, RI, ND-1)
                 AGRAVL = GCONST * XMSTAR * XMSUN / 
@@ -910,8 +927,9 @@ C***      VPAR1, VPAR2, RCON, HSCALE
 C***      (for 2beta-laws also VPAR1_2 and VPAR2_2)
 C***      for HYDROSTATIC INTEGRATION only the scale height H_0 is calculated
           bHScaleOnly = bThinWind
+          IF (bVELOTABLE) bHScaleOnly = .FALSE.
           CALL INITVEL (RMAX, TEFF, GEFFLOG, RSTAR, XMU(ND),
-     >                  VTURB, bHScaleOnly, bHydroStat) 
+     >                  VTURB, bHScaleOnly, bHydroStat, bVELOTABLE) 
 
 C***      bThinWind = HYDROSTATIC INTEGRATION card has been found            
           IF (bThinWind) THEN
@@ -921,7 +939,7 @@ C***        The default connection criterion a continouus gradient
 C***        between both velocity laws
 C***        (can be changed to a fraction of the sonic speed via CARDS option)
             CALL VELTHIN (T, RADIUS, VELO, ND, RSTAR, RMAX,
-     >                    GEFFL, XMU, VTURB, ThinCard, VELOCRITERION)
+     >          GEFFL, XMU, VTURB, ThinCard, VELOCRITERION, bVELOTABLE)
      
           ELSE
 C***        Simple exponential law with constant scale height 
@@ -1076,21 +1094,26 @@ C***           Check if bisection is possible
 C***          TAUROSScont TOO LARGE: New vmin is at v(TAUMAX) using spline interpolation
               IF (bTauStrict .AND. (.NOT. bTauCycle) .AND.
      >            (TAUCURMAX > TAUMAX+TAUACC)) THEN
-                VMIN = VMIN*(TAUCURMAX/TAUMAX)**(.5*STEPDAMP)
-c                !SPLINPO offen makes a too large step inside, try other things first
-c                IF ((VMINOLD2 > 0.) .AND. (TROLD2 > 0.) .AND. 
-c     >                           (TROLD2 < (TAUMAX-TAUACC))) THEN
-c                  !Only last step was too large, try half step
-c                  VMIN = (VMINOLD2 + VMINOLD) / 2.
-c                ELSEIF (bTMTHOM) THEN
-c                  ! standard method: 
-c                  ! calculate new v_min by using v(tau) interpolation
-c                  CALL SPLINPOX(VMIN, TAUMAX, VELO, TAUTHOM, ND)
-c                ELSE
-c                  ! standard method: 
-c                  ! calculate new v_min by using v(tau) interpolation
-c                  CALL SPLINPOX(VMIN, TAUMAX, VELO, TAUROSScont, ND)
-c                ENDIF
+
+ccc wrh 14-Oct-2025 changed Andreas' version back to SPLINPO
+ccc                VMIN = VMIN*(TAUCURMAX/TAUMAX)**(.5*STEPDAMP)
+
+                !SPLINPO offen makes a too large step inside, try other things first
+                IF ((VMINOLD2 > 0.) .AND. (TROLD2 > 0.) .AND. 
+     >                           (TROLD2 < (TAUMAX-TAUACC))) THEN
+                  !Only last step was too large, try half step
+                  VMIN = (VMINOLD2 + VMINOLD) / 2.
+                ELSEIF (bTMTHOM) THEN
+                  ! standard method: 
+                  ! calculate new v_min by using v(tau) interpolation
+                  CALL SPLINPOX(VMIN, TAUMAX, VELO, TAUTHOM, ND)
+                ELSE
+                  ! standard method: 
+                  ! calculate new v_min by using v(tau) interpolation
+                  CALL SPLINPOX(VMIN_INT, TAUMAX, VELO, TAUROSScont, ND)
+ccc               Apply only half correction to avoid overshooting
+                  VMIN = VMIN + 0.5 * (VMIN_INT - VMIN)
+                ENDIF
                 bTauCycle = .TRUE.
               ENDIF
 
@@ -1335,7 +1358,8 @@ C***  depth point of the old stratification
           CALL SPLINPOX(TOLD(L), TAUROSScont(L), T1old, TAUSCALorg, ND)
           CALL SPLINPOX(TOLD2(L), TAUROSScont(L), T2old, TAUSCALorg, ND)
           CALL SPLINPOX(TOLD3(L), TAUROSScont(L), T3old, TAUSCALorg, ND)
-          DO J=1, ND
+C***      loop over all levels (was: J=1, ND)  -- wrh + Claude, 4-Dec-2026
+          DO J=1, N
             CALL SPLINPOX(POPNUM(L,J), TAUROSScont(L), 
      >                                SCRATCH(1,J), TAUSCALorg, ND)
           ENDDO
@@ -1508,11 +1532,9 @@ C***  PRINTOUT OF VARIOUS MODEL SPECIFICATIONS
       bNoDetails = .TRUE.  !do not print depth-dependend values
       CALL PRIMOD (ND,RADIUS,INCRIT,ENTOT,T,VELO,GRADI,NP,
      >             OLDTEMP, MODHEAD, JOBNUM, 
-     >             MODOLD, JOBNOLD, TTABLE, TAUROSScont,
-     >             R23, TEFF, bThinWind, ITTAU, MAXITTAU, RCON, 
-     >             BTWOT, MODOLD2, JOBNOLD2, TFAC,
-     >             BETA, VPAR1cand, VPAR2cand, DENSCON, BETA2, 
-     >             BETA2FRACTION, HSCALE, bNoDetails,.FALSE.,VTURB)
+     >             MODOLD, JOBNOLD, TAUROSScont, R23, 
+     >             TEFF, ITTAU, MAXITTAU, BTWOT, MODOLD2, 
+     >             JOBNOLD2, TFAC, DENSCON, bNoDetails,.FALSE.)
 
       GEDDRAD = GAMMARADMEAN        !store new GAMMARADMEAN in GEDDRAD (saved in MODEL)
       bTauUpdated = .TRUE.

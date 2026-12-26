@@ -75,7 +75,8 @@ C***  Add the Continuum Values to ETAK, ETAKNOTH and OPAK
       DO L=1, ND
         ETAKNOTH(L) = ETANOTH(L) + ETAK(L)
         ETAK(L)     = ETA(L) + ETAK(L)
-        OPAG        = PARALAS * OPA(L)
+ccc     the following line seems to be meaningsless wrh 26-Feb-2025 
+ccc        OPAG        = PARALAS * OPA(L)
         OPAKNOTH(L) = OPA(L) * (1.-THOMSON(L)) + OPAK(L)
         OPAK(L)     = OPA(L) + OPAK(L)
       ENDDO      

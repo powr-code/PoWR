@@ -16,7 +16,7 @@ C***********************************************************************
       CHARACTER*80 KARTE
       CHARACTER*10 ELEMENT(NATOM)
 
-      PARAMETER ( MAXION = 24 )
+      PARAMETER ( MAXION = 31 )
       CHARACTER*4 ROMION(0:MAXION)
       CHARACTER*2 SYMBOL(NATOM)
 
@@ -25,8 +25,9 @@ C***********************************************************************
      >                             '  VI',' VII','VIII','  IX','   X',
      >                             '  XI',' XII','XIII',' XIV','  XV',
      >                             ' XVI','XVII',' 18 ',' XIX','  XX',
-     >                             ' XXI','XXII',' 23 ','XXIV',' XXV'/
-
+     >                             ' XXI','XXII',' 23 ','XXIV',' XXV',
+     >                             'XXVI',' 27 ',' 28 ','XXIX',' XXX',
+     >                             'XXXI',' 32 '/ 
  
       PRINT 1
     1 FORMAT (1H1,//,

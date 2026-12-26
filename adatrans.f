@@ -1,33 +1,86 @@
       SUBROUTINE ADATRANS (NTRANS, ADPWEIGHT, N, NOLD, NEWATOM, POPMIN,
-     >                LEVELCARD, NLEVELCARD, MAXLEVELCARD)
+     >                LEVELCARD, NLEVELCARD, MAXLEVELCARD,
+     >                LEVEL, LEVELOLD, NLEVOLD, BAUTO)
 
 C*****************************************************************
-C***  Interprets the LEVEL-Cards for the ADAPTER and writes 
-C***  the vector NTRANS 
+C***  Interprets the LEVEL-Cards for the ADAPTER and writes
+C***  the vector NTRANS
 C***     index: level index in new model atom
-C***     value: -1 --> level is not overwritten 
+C***     value: -1 --> level is not overwritten
 C***             0 --> level is set to POPMIN
-C***            >0 --> corresponding index in old model atom 
+C***            >0 --> corresponding index in old model atom
 C***
-C***  LEVEL options modernized by wrh 29-Jul-2007 
-C***  This subroutine was separated from DECADP, because only 
+C***  LEVEL options modernized by wrh 29-Jul-2007
+C***  This subroutine was separated from DECADP, because only
 C***  after reading both MODEL files, NOLD becomes available
-C***      wrh, 27-Nov-2010 
+C***      wrh, 27-Nov-2010
+C***
+C***  Automatic level assignment by name (wrh + Claude, 19-Nov-2026):
+C***  If no LEVEL cards are given and the old model has a complete
+C***  record LEVEL (NLEVOLD = NOLD), each new level is assigned to the
+C***  old level of the same name; new levels without partner keep
+C***  their WRSTART values (NTRANS = -1). BAUTO is then .TRUE.
+C***  A truncated record LEVEL (0 < NLEVOLD < NOLD) is only used to
+C***  check that the simple OLDSTART (assignment by index) is valid.
 C*****************************************************************
 
       DIMENSION NTRANS(N), ADPWEIGHT(N)
-      LOGICAL NEWATOM, CHRINSTR
+      LOGICAL NEWATOM, CHRINSTR, BAUTO
       CHARACTER KARTE*80, REST*80, ACTPAR1*20, ACTPAR2*20
-      CHARACTER LEVELCARD*80(MAXLEVELCARD)
+      CHARACTER(80), DIMENSION(MAXLEVELCARD) :: LEVELCARD
+      CHARACTER*10 LEVEL(N), LEVELOLD(NOLD)
 
-C***  DEFAULT VALUES: 
+C***  DEFAULT VALUES:
       NEWATOM=.FALSE.
+      BAUTO = .FALSE.
       DO I=1,N
         ADPWEIGHT(I) = 1.
         NTRANS(I)    = -1
       ENDDO
 
       NEWATOM = NLEVELCARD .GT. 0
+
+C***  LEVEL cards given: automatic assignment disabled
+      IF (NLEVELCARD .GT. 0 .AND. NLEVOLD .EQ. NOLD) THEN
+         WRITE (0,'(A)') 'NOTE (ADAPTER): LEVEL cards found ' //
+     >      '--> automatic level assignment disabled'
+
+C***  Automatic level assignment by name
+      ELSE IF (NLEVELCARD .EQ. 0 .AND. NLEVOLD .EQ. NOLD) THEN
+         BAUTO = .TRUE.
+         NMATCH = 0
+         DO J=1, N
+            DO I=1, NOLD
+               IF (LEVEL(J) .EQ. LEVELOLD(I)) THEN
+                  NTRANS(J) = I
+                  NMATCH = NMATCH + 1
+                  EXIT
+               ENDIF
+            ENDDO
+         ENDDO
+         NEWATOM = N .NE. NOLD
+         DO J=1, N
+            IF (NTRANS(J) .NE. J) NEWATOM = .TRUE.
+         ENDDO
+         WRITE (0,'(A)') 'NOTE (ADAPTER): levels assigned ' //
+     >      'automatically by name (record LEVEL of old model)'
+         WRITE (0,'(A,I5,A,I5,A,I5)')
+     >      ' levels matched:', NMATCH,
+     >      ',  new without partner:', N - NMATCH,
+     >      ',  old dropped:', NOLD - NMATCH
+         RETURN
+
+C***  Truncated record LEVEL: check names as far as available
+      ELSE IF (NLEVELCARD .EQ. 0 .AND. NLEVOLD .GT. 0) THEN
+         DO J=1, MIN(N, NLEVOLD)
+            IF (LEVEL(J) .NE. LEVELOLD(J)) GOTO 97
+         ENDDO
+         WRITE (0,'(A,/,A,I5,A,I5,A)')
+     >      'NOTE (ADAPTER): record LEVEL of old model incomplete ' //
+     >      '(written before 3-Feb-2026)',
+     >      ' first', MIN(N, NLEVOLD), ' of', NOLD,
+     >      ' old level names agree --> levels assigned by index'
+      ENDIF
 
 C***  Simple OLDSTART  (NO "LEVEL" CARDS GIVEN)
       IF (.NOT. NEWATOM) THEN
@@ -221,7 +274,15 @@ C***  ERROR EXITS *******************************
       GOTO 95
 
    95 WRITE (0,*) 'THE ERROR OCCURED IN THE FOLLOWING LINE:'
-      WRITE (0,*) KARTE 
+      WRITE (0,*) KARTE
       STOP 'FATAL ERROR IN ADAPTER:ADPTRANS'
+
+   97 WRITE (0,'(A,/,A,/,A,I5,A,A,A,A,/,A)')
+     >   '*** FATAL ERROR: model atom differs from the OLDSTART model,',
+     >   '*** whose record LEVEL is incomplete (before 3-Feb-2026):',
+     >   '*** level', J, ': old name ', LEVELOLD(J), ', new name ',
+     >   LEVEL(J),
+     >   '*** --> levels must be assigned by LEVEL cards'
+      STOP 'FATAL ERROR IN ADAPTER:ADATRANS'
 
       END 

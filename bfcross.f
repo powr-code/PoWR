@@ -6,12 +6,18 @@
 C***********************************************************************
 C***  THIS ROUTINE PREPARES AN ARRAY SIGMAKI WITH THE BOUND-FREE CROSS SECTIONS
 C***  ( IN CM**2) TO AVOID UNNECCESSARY MULTIPLE CALCULATIONS
+C***  LEVEL DISSOLUTION: the original cross sections and the threshold
+C***  cross sections are stored in module COMLEVELDISS (see LDCOMA)
 C***********************************************************************
+
+      USE COMLEVELDISS
  
       DIMENSION EION(NDIM),ELEVEL(NDIM),EINST(NDIM,NDIM)
       DIMENSION KONTNUP(LASTKON),KONTLOW(LASTKON)
       DIMENSION XLAMBDA(NF)
       DIMENSION SIGMAKI(NF,LASTKON)
+C***  THRESHOLD CROSS SECTIONS (LEVEL DISSOLUTION ONLY)
+      DIMENSION SIGEDGE(LASTKON)
  
 C***  LOOP OVER ALL CONTINUUM TRANSITIONS
       DO 8 KON=1,LASTKON
@@ -36,6 +42,21 @@ C***  LOOP OVER ALL CONTINUUM FREQUENCY POINTS
     9 CONTINUE
 
     8 CONTINUE
+
+C***  LEVEL DISSOLUTION: STORE ORIGINAL AND THRESHOLD CROSS SECTIONS
+      IF (BLEVELDISS) THEN
+         DO KON=1,LASTKON
+            NUP=KONTNUP(KON)
+            LOW=KONTLOW(KON)
+            SIGMATH=EINST(LOW,NUP)*1.E-18
+            EDGE=ELEVEL(NUP)+EION(LOW)-ELEVEL(LOW)
+            CALL PHOTOCS (SIGEDGE(KON),SIGMATH,EDGE,EDGE,ALPHA,
+     $                    SEXPO,
+     $                    ADDCON1, ADDCON2, ADDCON3, 
+     $                    IGAUNT,KON)
+         ENDDO
+         CALL LDSIGSTORE (SIGMAKI, NF, LASTKON, SIGEDGE)
+      ENDIF
  
       RETURN
       END

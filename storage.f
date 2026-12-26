@@ -10,10 +10,16 @@ C***    New Feautures : INFO-D
 C***  VERSION 3.0     15-May-1998 14:16:39
 C***    IADR is now stored for several MS-Files 
 C***    SOPEN and SCLOSE are new Actions
+C***  18-Nov-2026 (wrh + Claude): READ of records with kind info
+C***    (e.g. CHARACTER 'A10'): kind taken from the file (KSTR, not
+C***    CNAME2); length check in elements before conversion to words
 C******************************************************************
 
 C***  IRECL : RECORD LENGTH OF THE FILE OPENENED BY FORTRAN. THE VARIABLE 
 C***                     LENGTH IS 4 BYTE
+C***   => changed with compiler parameter "assume byterecl" to be compartible with gfortran
+C***  IADRL = IRECL / 2, BECAUSE ALL VARIABLES, EVEN THE CHARACTERS, SHOULD 
+C***                     HAVE 8 BYTE
 
 C***  Variable-names have 8 Characters. Note that the Character ^ is not valid
 C***    because it is used to transport blanks from the MSFILE plotutility
@@ -30,18 +36,20 @@ C***  For gfortran compiler:
       DIMENSION IADR(MAXADR), ISCRATCH(IADRL), SCRATCH(IADRL)
       DIMENSION X(NDIM)
       INTEGER(KIND=1), DIMENSION(IADRL*8) :: SCRATCHBYTE   !for msinfo only - works just with 8 byte defaults
+      CHARACTER(IADRL*8) SCRATCHSTRING
+      CHARACTER(IADRL*8) VARREST
 
 C***  MODE IS NOT USED SO FAR
 
       CHARACTER(1) :: CKIND
       CHARACTER(7) :: CSTATUS, FN
       CHARACTER(8) :: ACTION, MODE, KSTR, KINDSTR, CNAME, CNAME2
-      CHARACTER(10) :: FMTSTR
+      CHARACTER(10) :: FMTSTR, CACTION
 
-      REAL :: RDUMMY
-      INTEGER :: IKIND, IDEFKIND, NDIMR, LFMT, IFMTLEN
+      REAL :: RDUMMY, RSCRATCH
+      INTEGER :: IKIND, IDEFKIND, NDIMR, LFMT, IFMTLEN, INTSCRATCH
 
-      LOGICAL BEXIST, BVARKN, BDIMEQ, BNEWKINDINFO
+      LOGICAL BEXIST, BVARKN, BDIMEQ, BNEWKINDINFO, bWRINT
 
       INTEGER, EXTERNAL :: IDX  !function to obtain the (non-blank) length of a string
 
@@ -123,12 +131,16 @@ C***  FILE-NAME ON DISK: fort.<ICHANNEL>
 
 C***  CHECK IF FILE DOES EXIST
         INQUIRE (FILE=FN, EXIST=BEXIST)
+        CACTION = 'READWRITE'
         IF (CNAME == 'AUTO') THEN
           IF (BEXIST) THEN
             CSTATUS = 'OLD'
           ELSE
             CSTATUS = 'NEW'
           ENDIF
+        ELSEIF (CNAME == 'READ') THEN
+          CSTATUS = 'OLD'
+          CACTION = 'READ'
         ELSE
           CSTATUS = CNAME(1:7)
           IF ((CSTATUS == 'REPLACE') .OR. (CSTATUS(1:3) == 'NEW')) THEN
@@ -142,6 +154,7 @@ C***  CHECK IF FILE DOES EXIST
      >        FORM='UNFORMATTED',
      >        RECL=IRECL,
      >        STATUS=CSTATUS,
+     >        ACTION=CACTION,
      >        ERR=90,
      >        IOSTAT=IOS)
 
@@ -261,6 +274,12 @@ C***  TRANSFORM SIZE IF KIND IS DIFFERENT
             ENDIF
             !rescale dimension with used kind
             NDIMR = NDIMR * IKIND / IDEFKIND
+
+C***    Branch for CHARACTER variables
+          ELSEIF (CNAME2(1:1) == 'A' .OR. CNAME2(1:1) == 'a') THEN
+             READ(CNAME2(2:8),'(I7)') ICHARLEN
+C*         rescale dimension in words
+           NDIMR = CEILING(NDIMR * ICHARLEN / 8.)
           ENDIF
         ENDIF
 
@@ -309,8 +328,8 @@ C***          EXIT THIS LOOP
               WRITE (0,*) ' INCONSISTENCE: VARIABLE FOUND BUT WITH',
      >                    ' DIFFERENT ARRAY LENGTH'
               WRITE (0,'(A9,A8)') 'VARIABLE=',NAME
-              WRITE (0,'(A21,I5)') 'DIMENSION OF ARRAY : ', NDIM
-              WRITE (0,'(A21,I5)') 'DIMENSION IN FILE  : ', INUM
+              WRITE (0,'(A21,I6)') 'DIMENSION OF ARRAY : ', NDIM
+              WRITE (0,'(A21,I6)') 'DIMENSION IN FILE  : ', INUM
               STOP 'ERROR IN STORAGE (ACTION : WRITE)'
             ENDIF
           ENDIF
@@ -380,6 +399,37 @@ C***  CHECK IF VARIABLE IS KNOWN
 c      write (0,'(A,2A8)') 'testname=',IADR(1+INDEX), name
 c      write (0,'(A,2I)') 'testname=',IADR(1+INDEX), name
           IF (IADR(1+INDEX) .EQ. NAME) THEN
+C***        The length in the index (IADR(4+INDEX)) counts elements;
+C***        it is compared with NDIM first, and only then NDIMR is
+C***        converted to words according to the kind (wrh+Claude, 18-Nov-2026)
+            IF (IADR(4+INDEX) .EQ. NDIMR) THEN
+              BVARKN = .TRUE.
+            ELSEIF (IADR(4+INDEX) .GT. NDIMR) THEN
+              BVARKN = .TRUE.
+              IF (IWARN .GE. 2) THEN
+                WRITE (0,*) ' WARNING from Subroutine STORAGE'
+                WRITE (0,*) ' Inconsistence: Variable found but with',
+     >                      ' different Array Length (Action: READ)'
+                WRITE (0,'(A9,A8)') 'Variable=',NAME
+                WRITE (0,'(A21,I6)') 'Dimension of Array : ', NDIMR
+                INUM   = IADR(4+INDEX)
+                WRITE (0,'(A21,I6)') 'Dimension in File  : ', INUM
+              ENDIF
+            ELSE
+              BVARKN = .TRUE.
+              INUM   = IADR(4+INDEX)
+              IF (IWARN .GE. 1) THEN
+                WRITE (0,*) ' WARNING from Subroutine STORAGE'
+                WRITE (0,*) ' Inconsistence: Variable found but with',
+     >                      ' different Array Length (Action: READ)'
+                WRITE (0,'(A9,A8)') 'Variable=',NAME
+                WRITE (0,'(A21,I6)') 'Dimension of Array : ', NDIMR
+                WRITE (0,'(A21,I6)') 'Dimension in File  : ', INUM
+C!!!                STOP 'ERROR IN STORAGE (ACTION: READ)'
+              ENDIF
+              NDIMR = MIN(NDIMR,INUM)
+            ENDIF
+
             IF (IADR(5+INDEX) /= -1) THEN
               !Rescale NDIM (or copy NDIMR) if different KIND specified
               WRITE(UNIT=KSTR, FMT='(A8)') IADR(5+INDEX)  !transform from integer into character
@@ -406,34 +456,12 @@ c      write (0,'(A,2I)') 'testname=',IADR(1+INDEX), name
                 ENDIF
                 !rescale dimension with used kind
                 NDIMR = NDIMR * IKIND / IDEFKIND
+C***    Branch for CHARACTER variables
+              ELSEIF (KSTR(1:1) == 'A' .OR. KSTR(1:1) == 'a') THEN
+                READ(KSTR(2:8),'(I7)') ICHARLEN
+C*              rescale dimension in words
+                NDIMR = CEILING(NDIMR * ICHARLEN / 8.)
               ENDIF
-            ENDIF
-            IF (IADR(4+INDEX) .EQ. NDIMR) THEN
-              BVARKN = .TRUE.
-            ELSEIF (IADR(4+INDEX) .GT. NDIMR) THEN
-              BVARKN = .TRUE.
-              IF (IWARN .GE. 2) THEN
-                WRITE (0,*) ' WARNING from Subroutine STORAGE'
-                WRITE (0,*) ' Inconsistence: Variable found but with',
-     >                      ' different Array Length (Action: READ)'
-                WRITE (0,'(A9,A8)') 'Variable=',NAME
-                WRITE (0,'(A21,I5)') 'Dimension of Array : ', NDIMR
-                INUM   = IADR(4+INDEX)
-                WRITE (0,'(A21,I5)') 'Dimension in File  : ', INUM
-              ENDIF
-            ELSE
-              BVARKN = .TRUE.
-              INUM   = IADR(4+INDEX)
-              IF (IWARN .GE. 1) THEN
-                WRITE (0,*) ' WARNING from Subroutine STORAGE'
-                WRITE (0,*) ' Inconsistence: Variable found but with',
-     >                      ' different Array Length (Action: READ)'
-                WRITE (0,'(A9,A8)') 'Variable=',NAME
-                WRITE (0,'(A21,I5)') 'Dimension of Array : ', NDIMR
-                WRITE (0,'(A21,I5)') 'Dimension in File  : ', INUM
-C!!!                STOP 'ERROR IN STORAGE (ACTION: READ)'
-              ENDIF
-              NDIMR = MIN(NDIMR,INUM)
             ENDIF
 C***        EXIT THIS LOOP
             GOTO 45
@@ -578,13 +606,14 @@ C***                          ------
               KSTR = 'default'
             ELSE
               WRITE(UNIT=KSTR, FMT='(A8)') IADR(5+INDEX)
+              IF (IACHAR(KSTR(1:1)) .LT. 32) KSTR = 'default'
             ENDIF
             WRITE (*,50) I, IADR(1+INDEX), 
      >                   IADR(2+INDEX), 
      >                   IADR(3+INDEX), IADR(4+INDEX), KSTR
-   50       FORMAT (' * Variable Nr.', I5, 2X, 'Name=', A, 2X, 
-     >              'First=', I5, 2X, 'Num-Rec=', I4, 2X, 
-     >              'Num-Var=', I6, 2X, 'Vartype=', A)
+   50       FORMAT (' * Variable Nr.', I6, 2X, 'Name=', A, 2X, 
+     >              'First=', I6, 2X, 'Num-Rec=', I6, 2X, 
+     >              'Num-Var=', I8, 2X, 'Vartype=', A)
 
           ENDDO
         ENDIF
@@ -604,7 +633,7 @@ C***        EXIT THIS LOOP
         ENDDO
    44   CONTINUE
         IF (.NOT. BVARKN) THEN
-          WRITE (0,'(3A)') 'Variable ',NAME, ' not known'
+          WRITE (0,'(3A)') 'Variable ',CNAME, ' not known'
           STOP 'ERROR WHEN ACTION = INFO-D'
         ENDIF
         IERR = 0
@@ -618,6 +647,7 @@ C***    Kurzuebersicht ueber die Variable mit der Nummer I
           CKIND = ' '
         ELSE
           WRITE(UNIT=KSTR, FMT='(A8)') IADR(5+INDEX)
+          IF (IACHAR(KSTR(1:1)) .LT. 32) KSTR = 'default'
           SELECTCASE(KSTR(1:1))
             CASE ('i','I') 
               CKIND = 'I'
@@ -651,6 +681,7 @@ C***    Ausgabe der Variable mit der Nummer I
         NIND3 = (INUM-1) / IADRL + 1
         NREST = INUM
         LFMT = IDX(CNAME2)
+        bWRINT = .FALSE.
         IF ((CNAME2(1:4) == 'AUTO') .OR. (CNAME2(1:4) == 'auto')) THEN
           IF (CKIND == 'I') THEN
             IFMTLEN = INT(  LOG10(2. ** FLOAT(IKIND * 8)) + 2. )
@@ -659,7 +690,7 @@ C***    Ausgabe der Variable mit der Nummer I
           ELSEIF (CKIND == 'R') THEN
             FMTSTR = '(G16.6)'
           ELSEIF ((CKIND == 'A') .OR. (CKIND == 'C')) THEN
-            FMTSTR = '(A)'
+            FMTSTR = '('//KSTR(:IDX(KSTR))//')'
           ELSE
             WRITE (*,*) '* WARNING: No vartype specified,',
      >                    ' auto-format is not recommended'
@@ -677,24 +708,73 @@ C***    Ausgabe der Variable mit der Nummer I
           FMTSTR = CNAME2
         ENDIF
         FMTSTR = ADJUSTL(FMTSTR)
+        IF (FMTSTR(1:2) == '(I') bWRINT = .TRUE.
         WRITE (*,*) 'N=?'
+
+C***    Branch for non-character variables 
+        IF (CKIND /= 'A') THEN
+
         DO I=1, NIND3
-          IF (CKIND /= ' ') THEN
+          IF (CKIND /= ' ' .AND. CKIND /= 'A') THEN
             READ(UNIT=ICHANNEL, REC=(IFIRST-1+I), ERR=94, IOSTAT=IOS)
      >              SCRATCHBYTE
-            INDEX = (I-1) * IADRL
             DO J=1, MIN(IADRL, NREST), IKIND
-              WRITE (*,TRIM(FMTSTR)) (SCRATCHBYTE(JJ), JJ=J, J+IKIND-1)
+              WRITE (*,FMT=TRIM(FMTSTR)) (SCRATCHBYTE(JJ), JJ=J, J+IKIND-1)
             ENDDO
           ELSE
             READ(UNIT=ICHANNEL, REC=(IFIRST-1+I), ERR=94, IOSTAT=IOS)
      >              SCRATCH
-            INDEX = (I-1) * IADRL
-            WRITE (*,TRIM(FMTSTR)) (SCRATCH(J), J=1, MIN(IADRL, NREST))
+            DO J=1, MIN(IADRL, NREST)    
+              IF (bWRINT) THEN
+                INTSCRATCH = TRANSFER(SCRATCH(J), INTSCRATCH)
+                WRITE (*,FMT=TRIM(FMTSTR)) INTSCRATCH
+              ELSE 
+                WRITE (*,FMT=TRIM(FMTSTR)) SCRATCH(J)
+              ENDIF               
+            ENDDO
           ENDIF
           NREST = NREST - IADRL
         ENDDO
-        WRITE (*,*) 'FINISH'
+
+C***    Branch for CHARACTER type variable
+        ELSEIF (CKIND == 'A') THEN
+          NPRINTED = 0
+          LENVARREST = IKIND
+
+C***      Loop over storage records
+          DO IREC=1, IADR(3+INDEX)
+            READ(UNIT=ICHANNEL, REC=(IFIRST-1+IREC), ERR=94, IOSTAT=IOS)
+     >              SCRATCHSTRING
+
+            IF (LENVARREST < IKIND) THEN
+               VARREST = VARREST(:LENVARREST) // 
+     >                   SCRATCHSTRING(1:IKIND-LENVARREST)
+               NPRINTED = NPRINTED + 1
+               WRITE (*,TRIM(FMTSTR)) VARREST(:IKIND)
+               IF (NPRINTED .GE. IADR(4+INDEX)) GOTO 70
+            ENDIF
+
+C***        Loop range: upper limit only reached for 1-char-strings,
+C***           otherwise EXIT LOOP_I will happen 
+            LOOP_I: DO I=1, IADRL*8
+               JSTART= 1 + (I-1)*IKIND + IKIND-LENVARREST
+               JEND  = JSTART + IKIND - 1 
+C***           variable must be carried over to the next record?
+               IF (JEND .GT. IADRL*8) THEN
+                  VARREST = SCRATCHSTRING(JSTART:IADRL*8)
+                  LENVARREST = IADRL*8 - JSTART + 1 
+c                  write (*,*) 'LENVARREST=', LENVARREST
+                  EXIT LOOP_I
+               ENDIF
+               NPRINTED = NPRINTED + 1
+               WRITE (*,TRIM(FMTSTR)) SCRATCHSTRING(JSTART:JEND)
+               IF (NPRINTED .GE. IADR(4+INDEX)) GOTO 70
+            ENDDO LOOP_I
+
+          ENDDO
+        ENDIF
+
+   70   WRITE (*,*) 'FINISH'
 
       ELSE
         WRITE (0,*) ' ACTION ', ACTION( :IDX(ACTION)), ' NOT KNOWN'
@@ -722,7 +802,8 @@ C********** Error Stops ****************************************
       GOTO 99
 
 
-99    WRITE (0,'(A,I4)') 'Fortran Channel:', ICHANNEL
+99    WRITE (0,*) ' FILE NAME = ', FN
+      WRITE (0,'(A,I4)') 'Fortran Channel:', ICHANNEL
       WRITE (0,'(A,I4)') 'IOS=',IOS
       STOP 'ERROR IN SUBROUTINE STORAGE'
 

@@ -14,7 +14,8 @@
      >                IND_ELLINE, DD_VDOPDU_FINE_NORMFAC,
      >                DD_VDOPDU_FINE_SQRD, DD_VDOPDU_FINE,
      >                GRIEMPAR, KODAT, VDOP, INDCUT, 
-     >                ZINTER, NMOD, MAXMOD, KINDEX)
+     >                ZINTER, NMOD, MAXMOD, KINDEX, 
+     >                ILINE_ACTIVE, NLINE_ACTIVE, XMAXLINL)
 
 C***********************************************************************
 C***  INTEGRATION OF THE EMERGENT INTENSITY IN THE OBSERVER'S FRAME
@@ -38,7 +39,7 @@ C***********************************************************************
       DIMENSION ETALFIN(MAXXN), SFINE(MAXXN)
       DIMENSION CSFINE(MAXXN)
 
-      LOGICAL CORE, BIRONLINES
+      LOGICAL CORE, BIRONLINES, BTAUMAX_REACHED
       CHARACTER LINPRO(MAXLAP)*8
       REAL, DIMENSION(MAXLAP) :: XMAXLIN
 
@@ -50,6 +51,7 @@ C***  INITIALIZATION
       CEMINT = .0
       TAUSUM = .0
       TAUSUMC = .0
+      BTAUMAX_REACHED = .FALSE.
 
       LRED = 1
       LBLUE = LTOT
@@ -72,10 +74,12 @@ C***  INITIALIZATION
      >                RADIUS, ND, MAXLAP, DD_VDOPDU_RAY, NATOM, 
      >                IND_ELLINE, DD_VDOPDU_FINE_NORMFAC,
      >                DD_VDOPDU_FINE_SQRD, DD_VDOPDU_FINE, 
-     >                GRIEMPAR, KODAT, VDOP, ZINTER, NMOD, MAXMOD)
- 
+     >                GRIEMPAR, KODAT, VDOP, ZINTER, NMOD, MAXMOD, 
+     >                BTAUMAX_REACHED, ILINE_ACTIVE, NLINE_ACTIVE,
+     >                XMAXLINL)
+
 C***  FOR CORE RAYS, ADD INCIDENT RADIATION
-      IF (CORE) THEN
+      IF (CORE .AND. .NOT. BTAUMAX_REACHED) THEN
          X = OPARAY(LTOT)  ! X means kappa
 
 C***     Without lines: PLUSIC

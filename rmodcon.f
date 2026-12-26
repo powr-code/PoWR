@@ -112,5 +112,8 @@ C*    Default if variable does not exist yet
             ENDIF
       CALL READMS (3,MODHIST,LAST, 'MODHIST ', IERR)
  
+C***  LEVEL DISSOLUTION: selection of elements from the MODEL file
+      CALL LDREADMS (3)
+
       RETURN
       END

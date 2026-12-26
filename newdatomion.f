@@ -1,6 +1,6 @@
       SUBROUTINE NEWDATOMION (ELEMENT,NION,IONDEGREE,PATH,
      >           DRTRANSIT,NLEVEL,LEVEL,NDIM, MAXION, LEVELCOUNT,
-     >           FEHLERZEILE, KSHELL)
+     >           FEHLERZEILE, KSHELL, BTRUEAUTOLEV)
 C**********************************************************************
 C***
 C***  Subroutine called by NEWDATOM for each element which is to be included, 
@@ -9,24 +9,22 @@ C***  and writes it into the new DATOM output-file in the following order:
 C***  LEVELS, LINES, CONTINUUM, DRTRANSIT, K-SHELL 
 C***  
 C**********************************************************************     
-     
-      CHARACTER ZEILE*80, NAMEION*5(20), FILENAME*255 
-      CHARACTER ELEMENT*2, IONDEGREE(MAXION)*10
-      DIMENSION NLEVEL(MAXION)
+
+      CHARACTER(255) :: FILENAME
+      CHARACTER(80) :: ZEILE, ZEILE2, ZEILE3, ZEILE4
+      CHARACTER(5), DIMENSION(20) :: NAMEION 
+      CHARACTER(2) :: ELEMENT
+      INTEGER, DIMENSION(MAXION) :: NLEVEL, LEVELCOUNT
       LOGICAL, DIMENSION(MAXION) :: DRTRANSIT, KSHELL
-      INTEGER LEVELCOUNT(MAXION)
       CHARACTER LEVEL(NDIM, MAXION)*(*)
-      LOGICAL LEVELFOUND
-      LOGICAL LEVELFOUNDA
-      LOGICAL LEVELFOUNDZ
-      CHARACTER ZEILE2*80
-      CHARACTER ZEILE3*80
-      CHARACTER ZEILE4*80
-      CHARACTER PATH(MAXION)*255
-      CHARACTER FEHLERZEILE(MAXION)*80
-      CHARACTER ZIELNIVEAU(MAXION, NDIM)*10
-      LOGICAL ZIEL
-      INTEGER Z
+      LOGICAL :: LEVELFOUND, LEVELFOUNDA, LEVELFOUNDZ, ZIEL
+      CHARACTER(255), DIMENSION(MAXION) :: PATH
+      CHARACTER(80), DIMENSION(MAXION) :: FEHLERZEILE
+      CHARACTER(10), DIMENSION(MAXION) :: IONDEGREE
+      CHARACTER(10), DIMENSION(MAXION, NDIM) :: ZIELNIVEAU
+      INTEGER :: Z
+      LOGICAL :: BTRUEAUTOLEV
+
 
 
 C     Oeffnen aller Ionendateien fuer ein Element
@@ -229,7 +227,7 @@ C              K-SHELL
 C     DRTRANSIT
       J=1 !Hilfsvariable, nur fuer die Kopfzeile von Bedeutung
       DO ION=1, NION !Schleife ueber alle Ionen
-        IF (DRTRANSIT(ION) .EQ. .TRUE.) THEN !Nur wenn DRTRANSIT an ist
+        IF (DRTRANSIT(ION)) THEN !Nur wenn DRTRANSIT an ist
          DO !Schleife ueber alle Zeilen eines Ions
           READ (ION,'(A)',END=5) ZEILE2 !Einlesen
           IF (ZEILE2(:10) .EQ. 'DRTRANSIT ') THEN !nur DRTRANSIT-Zeilen
@@ -241,18 +239,27 @@ C     Ausgangslevel muss existieren und gewollt sein
            END DO
            IF (LEVELFOUND) THEN  !Wenn Ausgangslevel gefunden
 C           Schreibe beim ersten Mal den Header   
-            IF (J .EQ. 1) WRITE (99,'(A)') '*KEYWORD  LOWERLEVEL' 
-     >       // '  UPPERLEVEL --G- --ENERGY-- -EINSTEIN-'  
-            WRITE (99,'(A)') ZEILE2(:IDX(ZEILE2)) !Schreibe die Zeile
+            IF (J .EQ. 1) WRITE (99,'(A)') '*KEYWORD  LOWERLEVEL'
+     >       // '  UPPERLEVEL --G- --ENERGY-- -EINSTEIN-'
+
             J = J+1 !Hochzaehlen, damit der Header nur einmal
 C                    geschrieben wird
-            END IF
+
+C***        Copy DRTRANSIT line to output
+C***        If BTRUEAUTOLEV=.TRUE. (default), those entries with
+C***           negative level energy (relative to ionization threshold)
+C***           are skipped (since 25-Jul-2023, wrh)
+              READ (ZEILE2, '(38X,F10.0)') EAUTO
+              IF (.NOT. BTRUEAUTOLEV .OR. EAUTO .GT. .0) THEN
+               WRITE (99,'(A)') ZEILE2(:IDX(ZEILE2)) !Schreibe die Zeile
+              ENDIF 
+           END IF
     
-           ELSE IF (ZEILE2(:10) .EQ. 'K-SHELL   ') THEN !DRTRANSIT
+          ELSE IF (ZEILE2(:10) .EQ. 'K-SHELL   ') THEN !DRTRANSIT
 C                                           vorbei, K-SHELL beginnt
             BACKSPACE (ION)
             EXIT !DRTRANSIT-Schleife verlassen
-           END IF
+          END IF
           CYCLE !naechste Zeile
     5     EXIT !Ende der Datei erreicht
          END DO !Ende der Schleife fuer einzelnes Ion
@@ -266,7 +273,7 @@ C               K-SHELL
        
 C     K-SHELL 
     7 DO ION=1, NION !Fuer jedes Ion seine Datendatei einlesen
-        IF (KSHELL(ION) == .FALSE.) CYCLE
+        IF (.NOT. KSHELL(ION)) CYCLE
         DO
          READ (ION,'(A)',END=6) ZEILE2 
          IF (ZEILE2(:10) .EQ. 'K-SHELL ') THEN 

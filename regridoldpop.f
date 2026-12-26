@@ -60,7 +60,8 @@ C***  depth point of the old stratification
       DO L=1, ND        
         IF (TAUROSScont(L) < TAUTHICK) CYCLE
         IF (TAUROSScont(L) <= TAUSCALorg(ND)) THEN
-          DO J=1, ND
+C***      loop over all levels (was: J=1, ND)  -- wrh + Claude, 4-Dec-2026
+          DO J=1, N
             CALL SPLINPOX(POPNUM(L,J), TAUROSScont(L), 
      >                                SCRATCH(1,J), TAUSCALorg, ND)
           ENDDO

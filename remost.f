@@ -6,7 +6,7 @@
      >                 MAXHIST,LAST,EINST,NDIM,ABXYZ,NATOM,TEFF,
      >                 GLOG, GEFFLOG, bFixGEFF, GEDD, bGEddFix, 
      >                 ENTOTDENS, XMDOT, Rcritical, GEDDRAD,
-     >                 XMSTAR, NAUTO, DRXJL, KRUDAUT, MAXXDAT,XDATA, 
+     >                 XMSTAR, NAUTO, DRXJL, MAXXDAT,XDATA, 
      >                 HTOTL, BHTOTERR, HTOTND, DTDRIN,
      >                 DENSCON, FILLFAC, 
      >                 LASTFE, ARAD, bNoARAD, WFELOW, WFENUP, NCOLIP,
@@ -16,14 +16,16 @@
      >                 OPASMEAN, OPASMEANTC, QFJMEAN, OPAJMEAN, SMEAN,
      >                 OPAJMEANTC, OPAPMEAN, QOPAHMEAN, EDDIHOUTJMEAN, 
      >                 XLAMBDA2, NF2, HTOTOUTMINUS, 
-     >                 FF_INFO, IFF_DK, IFF_MAX_MS, IFF_N_MS, 
      >                 OPALAMBDAMEAN, TAUROSS, TAUROSScont, VMIN, N, 
      >                 POPNUM, SIGMAKI, ATMASS, ACONT, ATHOM, OPAROSS,
      >                 RHO, XMU, ALPHAF, NEXTHYDRO, LASTHYDRO, VTURB,
-     >              GRSTATIC, LASTBACKUP, LASTTAU, GEFFKEY, ZERO_RATES)  
+     >                 GRSTATIC, LASTBACKUP, LASTTAU, GEFFKEY, ZERO_RATES)  
 C*******************************************************************************
 C***  READING THE MODEL FILE FOR MAIN PROGRAM "STEAL"
 C*******************************************************************************
+
+C***  If wind velocity field is given as a VELOTABLE:
+      USE COMVELOTABLE
  
 ccc      IMPLICIT NONE
 
@@ -33,7 +35,7 @@ ccc      IMPLICIT NONE
      >           JOBNUM, NF2, NCOLIP, MAXHIST, LAST, MAXINDE,
      >           IND, NUP, INDNUP, LOW, INDLOW, INDFE, LASTFE,
      >           LASTIND, MAXXDAT, NATOM, NDIM, MAXAUTO, NAUTO,
-     >           INDDR, IFF_N_MS, IFF_MAX_MS, MAXGAHIST, MAXIND,
+     >           INDDR, MAXGAHIST, MAXIND,
      >           MAXKONT, LASTKON, KON, LASTBACKUP, LASTTAU
  
       REAL, DIMENSION(NDDIM), INTENT(OUT) :: RNE
@@ -42,7 +44,6 @@ ccc      IMPLICIT NONE
       REAL, DIMENSION(NDIM,NDIM) :: EINST
       REAL, DIMENSION(NFDIM,MAXKONT) :: SIGMAKI
       REAL, DIMENSION(NATOM) :: ABXYZ, ATMASS
-      INTEGER, DIMENSION(MAXAUTO) :: KRUDAUT
       REAL, DIMENSION(MAXXDAT) :: XDATA
       DIMENSION INDNUP(LASTIND),INDLOW(LASTIND)
       REAL, DIMENSION(ND) :: HTOTL, ENTOT, ENTOTDENS, ARAD,
@@ -58,9 +59,7 @@ ccc      IMPLICIT NONE
       REAL, DIMENSION(NDDIM * NFDIM) :: XJC, WJC
       REAL, DIMENSION(26,MAXGAHIST) :: GAHIST
       LOGICAL, DIMENSION(MAXAUTO) :: DRXJL
-      LOGICAL :: STHLP, BHTOTERR, bGEddFix, bFixGEFF, bNoARAD
-      REAL, DIMENSION(10) :: FF_INFO
-      INTEGER (KIND=TINYINT), DIMENSION(IFF_MAX_MS) :: IFF_DK
+      LOGICAL :: BHTOTERR, bGEddFix, bFixGEFF, bNoARAD
       CHARACTER(8*MAXHIST) :: MODHIST
 
       INTEGER :: I, J, K, L, IERR, IDUMMY, NA
@@ -104,6 +103,9 @@ C***  Physical constants
       !File and channel handles (=KANAL)
       INTEGER, PARAMETER :: hOUT = 6        !write to wruniqX.out (stdout)
       INTEGER, PARAMETER :: hCPR = 0        !write to wruniqX.cpr (stderr)
+
+      LASTINDAUTO = LASTIND + NAUTO
+      LASTINDALL  = LASTIND + NAUTO + LASTFE
 
 C***  Preset VMIN (if none read)
       VMIN = -1.0
@@ -284,7 +286,7 @@ C***  CONTAINING "HELIUM" AS THE ONLY ELEMENT
       CALL READMS(3,FWEIGHT,NF,'FWEIGHT ', IERR)
       CALL READMS (3,KEY,NF,   'KEY     ', IERR)
       CALL READMS (3,TOTOUT, 1,'TOTOUT  ', IERR)
-      IF (TOTOUT .NE. 6HUNDEF. ) THEN
+      IF (TOTOUT .NE. -999. ) THEN
             CALL READMS (3,TOTIN , 1,'TOTIN   ', IERR)
             CALL READMS (3,EMFLUX,NF,'EMFLUX  ', IERR)
             CALL READMS (3,EMCOLI,NF,'EMCOLI  ', IERR)
@@ -348,7 +350,6 @@ C      ENDIF
       CALL READMS (3,MODHEAD,13,'MODHEAD ', IERR)
       CALL READMS (3,JOBNUM,1, 'JOBNUM  ', IERR)
       JOBNUM=JOBNUM+1
-C      IF (JOBNUM .GE. 1000) JOBNUM=JOBNUM-1000
       CALL WRITMS (3,JOBNUM,1,'JOBNUM  ',-1, IDUMMY, IERR)
  
       DO K=1,NF
@@ -358,21 +359,60 @@ C      IF (JOBNUM .GE. 1000) JOBNUM=JOBNUM-1000
         CALL READMS(3,WJC(1+ND*(K-1)),ND,NAME, IERR)
       ENDDO
 
-      DO IND=1, LASTIND
-        NUP=INDNUP(IND)
-        LOW=INDLOW(IND)
-        IF (EINST(LOW,NUP) == -2.) CYCLE
-        IF (IND <= 9999) THEN
-          WRITE (NAME, '(A3, I4, A1)') 'XJL', IND, ' '
-        ELSE
-          WRITE (NAME, '(A3, I5)') 'XJL', IND
-        ENDIF
-        CALL READMS (3,XJL(1+ND*(IND-1)),ND,NAME, IERR)
+C***  read all mean intensities
+      DO IND=1, LASTINDALL
+C***     Different checks apply for XJL presence:
+C***     Normal lines
+         IF (IND .LE. LASTIND) THEN 
+            NUP=INDNUP(IND)
+            LOW=INDLOW(IND)
+            IF (EINST(LOW,NUP) == -2.) CYCLE
+         ENDIF
+
+C***     encode record name
+         IF (IND <= 9999) THEN
+           WRITE (NAME, '(A3, I4, A1)') 'XJL', IND, ' '
+         ELSE
+           WRITE (NAME, '(A3, I5)') 'XJL', IND
+         ENDIF
+
+         IERR=1
+         CALL READMS (3,XJL(1+ND*(IND-1)),ND,NAME, IERR)
+
+C***     Check for DRTRANSITs
+         IF (IND .GT. LASTIND .AND. IND .LE. LASTINDAUTO) THEN
+C***      IF XJL RECORD DID NOT EXIST (IERR=-10),
+C***      THE LOGICAL DRXJL(INDDR) IS SET TO .FALSE.
+C***      This should only be the case if that transition is rudimental; 
+C***      The corresponding consistency check will be performed later in STEAL
+          INDDR = IND - LASTIND
+          DRXJL(INDDR) = .TRUE.
+          IF ((IERR .LT. 0) .AND. (IERR .NE. -10)) THEN
+           CALL REMARK ('ERROR WHEN READING DR-XJL FROM MODEL FILE')
+           STOP 'ERROR'
+          ELSEIF (IERR .EQ. -10) THEN
+            DRXJL(INDDR)=.FALSE.
+          ENDIF
+         ENDIF
+
+C***     Check if an iron superline is missing (--> ERROR STOP)
+         IF (IND .GT. LASTINDAUTO) THEN
+            IF ((IERR .LT. 0) .AND. (IERR .NE. -10)) THEN
+              CALL REMARK ('ERROR WHEN READING DR-XJL FROM MODEL FILE')
+              STOP 'ERROR'
+            ELSEIF (IERR .EQ. -10) THEN
+              WRITE (0,*) '*** mean intensity XJL not found on MODEL'
+              WRITE (0,*) '*** GENERIC ELEMENT superline, INDEX=', IND
+              STOP '*** FATAL ERROR detected by subr. REMOST'
+            ENDIF
+         ENDIF
       ENDDO
- 
-C***  IRON: READIN XJF'S 
+
+C***  IRON: READING WFELOW, WFENUP      
       DO INDFE=1,LASTFE
-        IND = LASTIND-LASTFE+INDFE
+        IND = LASTINDAUTO+INDFE
+C***    note by ansander: In the hydro branch, these are stored in ALO file 
+C***      rather than in the MODEL/fort.3 file
         WRITE (NAME, '(A3, I4, A1)') 'WFL', INDFE, ' '
         CALL READMS (3,WFELOW(1+ND*(IND-1)),ND,NAME, IERR)
         WRITE (NAME, '(A3, I4, A1)') 'WFU', INDFE, ' '
@@ -408,22 +448,25 @@ C***  Read GF
       ELSEIF (XMSTAR <= 0.) THEN
         XMSTAR = 10**(GLOG) * RSTAR * RSTAR / GCONST / XMSUN
       ENDIF
+      CALL READMS (3, GEFFKEY,  1  , 'GEFFKEY ', IERR)
+      IF (IERR == -10) THEN
+        GEFFKEY = '        '
+      ENDIF
       CALL READMS (3, GEFFLOG,  1  , 'GEFFLOG ', IERR)
       IF (IERR == -10) THEN
         !GEFFLOG not in model file => mark as not found (negative value)
         GEFFLOG = -1.0  
         bFixGEFF = .FALSE.
-      ELSEIF (GEFFLOG < 0.) THEN
+C***    Update by ansander on Feb 14, 2026: Fixing of log geff now
+C***    determined via empty keyword rather than negative values
+C***    as negative values can occur naturally at low log g near the Eddington Limit
+      ELSEIF (TRIM(GEFFKEY) == '') THEN
         IF (GEFFLOG /= -1.0) THEN
           GEFFLOG = -1. * GEFFLOG
         ENDIF
         bFixGEFF = .FALSE.
       ELSE
         bFixGEFF = .TRUE.
-      ENDIF
-      CALL READMS (3, GEFFKEY,  1  , 'GEFFKEY ', IERR)
-      IF (IERR == -10) THEN
-        GEFFKEY = '        '
       ENDIF
       
       CALL READMS (3, GEDD,  1  , 'GEDD    ', IERR)
@@ -449,31 +492,6 @@ C***  Read GF
         GRSTATIC = -1.0
       ENDIF
       
-
-C***   TRYING TO READ LINE RADIATION FIELD FOR DR-TRANSITIONS 
-C***   IF ONE RECORD DOES NOT EXIST (IERR=-10), THE LOGICAL DRXJL(INDDR) 
-C***   IS SET TO .FALSE.
-C***   RUDIMENTAL DR-TRANSITIONS ARE EXCLUDED
-C***
-      DO 17 INDDR=1,NAUTO
-      DRXJL(INDDR) = .TRUE.
-      IF (KRUDAUT(INDDR) .EQ. 1) GOTO 17
-      IERR=1
-      IF (LASTIND+INDDR <= 9999) THEN
-        WRITE (NAME, '(A3, I4, A1)') 'XJL', LASTIND+INDDR, ' '
-      ELSE
-        WRITE (NAME, '(A3, I5)') 'XJL', LASTIND+INDDR
-      ENDIF
-      CALL READMS (3,XJL(1+ND*(INDDR+LASTIND-1)),ND,NAME,IERR)
-      IF ((IERR .LT. 0) .AND. (IERR .NE. -10)) THEN
-         CALL REMARK ('ERROR WHEN READING DR-XJL FROM MODEL FILE')
-         STOP 'ERROR'
-      ELSE IF (IERR .EQ. -10) THEN
-         DRXJL(INDDR)=.FALSE.
-      ENDIF
-   17 CONTINUE
-
-
 C***  TRY TO READ HTOTL ARRAY gives errormessage if there is no HTOTL
       IERR = 0
       CALL READMS(3, HTOTL, ND, 'HTOTL   ', IERR)
@@ -527,12 +545,23 @@ C***  Read further counters
         LASTTAU = LASTTAU + 1      
       ENDIF      
       
+C***  Tabulated wind velocity field, if file TABLE was given:
+      CALL READMS (3, NTABLE,      1, 'NTABLE', IERR)
+      bVELOTABLE = (IERR .EQ. 0)
+      IF (bVELOTABLE) THEN
+       CALL READMS (3, FSONICTA_CARDS, 1, 'FSON_CAR', IERR)
+       CALL READMS (3, FSONICTA,    1, 'FSONICTA', IERR)
+       CALL READMS (3, RTABLE, NTABLE, 'RTABLE', IERR)
+       CALL READMS (3, VTABLE, NTABLE, 'VTABLE', IERR)
+      ENDIF
+
 C***  Prepare vector with clump density stratification
       DO L=1, ND
         ENTOTDENS(L) = ENTOT(L) * DENSCON(L)
       ENDDO
 
-      IFF_N_MS = IFF_MAX_MS     !overwrite IFF_N_MS with IFF_MAX_MS to avoid any problems in other routines
+C***  LEVEL DISSOLUTION: selection of elements from the MODEL file
+      CALL LDREADMS (3)
 
       RETURN
       END

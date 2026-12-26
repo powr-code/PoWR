@@ -25,8 +25,9 @@ C*********************************************************************
 C***  Calculate current LX/LBOL ratio
 
 C***  Convert f_nu to f_lambda (clight factor omitted)
+C***  Negative fluxes are omitted (cf. Memo 260828.txt)
       DO K=1, NF
-         EMCOLI_LAMBDA(K) = EMCOLI(K) / XLAMBDA(K)**2      
+         EMCOLI_LAMBDA(K) = MAX(0.,EMCOLI(K) / XLAMBDA(K)**2)      
       ENDDO
 
 C***  Note: both integrals are missing factors which cancel out

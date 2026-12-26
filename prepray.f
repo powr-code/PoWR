@@ -1,4 +1,4 @@
-      SUBROUTINE PREPRAY (Z, COSPHI, P, ND, NDDIM, NP, JP, XO, LTOT, 
+      SUBROUTINE PREPRAY (Z, COSPHI, P, ND, NDDIM, NP, JP, XO, LTOT,
      >                   PWEIGHT, CORE, VDU, R,
      $                   OPAL, ETAL, RRAY, OPARAY, ETARAY,
      $                   ETACRAY, OPALRAY, ETALRAY, NFLDIM, ZRAY,
@@ -9,9 +9,9 @@
      >                   POROLENGTH, POROLENGTHRAY,
      >                   RCOROT, VSIDU, 
      >                   DD_VDOPDU_RAY, DD_VDOPDU, NATOM, NBFIRST,
-     >                   NBLAST, MAXATOM, 
-     >                   BVSINI_AT_RCOROT, NMOD, MAXMOD, 
-     >                   ZINTER, XMAX, DELXLAP)
+     >                   NBLAST, MAXATOM, BVSINI_AT_RCOROT, NMOD, MAXMOD, 
+     >                   ZINTER, XMAXBROAD, DELXLAP, XMAXLIN,
+     >                   ILINE_ACTIVE, NLINE_ACTIVE)
 C***********************************************************************
 C***  DEFINING WHOLE RAYS INCLUDING THE BACKWARD HALF-SPHERE
 C***  All names of the rat vectors end on ...RAY
@@ -32,10 +32,9 @@ C***********************************************************************
      >                             OPARAY, ETARAY, ETACRAY
       REAL, DIMENSION (NDDIM,MAXLAP,MAXMOD) :: OPAL, ETAL
       REAL, DIMENSION (NDADDIM,MAXLAP) :: OPALRAY, ETALRAY
-      DIMENSION DELXLAP(NBLINE)
-
+      DIMENSION DELXLAP(NBLINE), XMAXLIN(NBLINE), ILINE_ACTIVE(NBLINE)
       DIMENSION VDU(NDDIM,MAXMOD), R(ND)
-      DIMENSION Z(ND),P(NP), ZINTER(2)
+      DIMENSION Z(ND),P(NP), ZINTER(4)
       REAL, DIMENSION (NDDIM,NFLDIM,MAXMOD) :: ETACK, ETACCK, OPACK
       REAL, DIMENSION(NFLDIM,MAXMOD) :: BCORE, DBDR
       DIMENSION POROLENGTH(ND), POROLENGTHRAY(NDADDIM)
@@ -75,9 +74,9 @@ C***     while L is only within the range for the front hemisphere
 C***    Check if current point lies in second-model domain
         IMOD=1
         IF (NMOD .EQ. 2) THEN
-           IF ( (ZRAY(LL)-ZINTER(1))*(ZRAY(LL)-ZINTER(2)) .LT. .0) THEN
-              IMOD=2
-           ENDIF
+           IF ( (ZRAY(LL)-ZINTER(1))*(ZRAY(LL)-ZINTER(2)) .LT. .0
+     >          .OR. (ZRAY(LL)-ZINTER(3))*(ZRAY(LL)-ZINTER(4)) .LT. .0
+     >         ) IMOD=2
         ENDIF
 
         RRECIP = 1. / R(L)
@@ -117,8 +116,30 @@ C***  FIND THE FIRST AND LAST INVOLVED LINE FOR THAT RAY
 C***  due to rotation and/or second-model, XCMF might not be monotonic
       XCMFMIN = MINVAL (XCMF(1:LTOT))
       XCMFMAX = MAXVAL (XCMF(1:LTOT))
-      NBFIRST = ISRCHFGT (NBLINE, DELXLAP, 1, XCMFMIN-XMAX)
-      NBLAST  = ISRCHFGE (NBLINE, DELXLAP, 1, XCMFMAX+XMAX) - 1
+      NBFIRST = ISRCHFGT (NBLINE, DELXLAP, 1, XCMFMIN-XMAXBROAD)
+      NBLAST  = ISRCHFGE (NBLINE, DELXLAP, 1, XCMFMAX+XMAXBROAD) - 1
+
+C***  For efficiency, we now construct a list of line indices with only 
+C***  those lines which are really "active" within bandwidth XMAXLIN
+      NLINE_ACTIVE = 0
+      DO NLOC = NBFIRST, NBLAST 
+C***     Skip lines flagged as too weak
+         IF (XMAXLIN(NLOC) .EQ. .0) CYCLE
+
+C***     Skip lines which can never enter this ray, given their 
+C***     individual bandwidth XMAXLIN 
+         IF (DELXLAP(NLOC)+XMAXLIN(NLOC) .LT. XCMFMIN) CYCLE
+         IF (DELXLAP(NLOC)-XMAXLIN(NLOC) .GT. XCMFMAX) CYCLE
+
+         NLINE_ACTIVE = NLINE_ACTIVE + 1
+         ILINE_ACTIVE(NLINE_ACTIVE) = NLOC 
+      ENDDO 
+
+ccc test
+ccc        write (0,*) 'NLINE_ACTIVE, JP, XO =', NLINE_ACTIVE, JP, XO
+       
+
+
 
 C***  Note: this loop over LL cannot be unified with the above one, 
 C***        bacause it needs NBFIRST, NBLAST to be defined before      

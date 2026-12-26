@@ -15,7 +15,9 @@
      >                 IND_ELLINE,  
      >                 DD_VDOPDU_FINE_NORMFAC,
      >                 DD_VDOPDU_FINE_SQRD, DD_VDOPDU_FINE,
-     >                 GRIEMPAR, KODAT, VDOP, ZINTER, NMOD, MAXMOD)
+     >                 GRIEMPAR, KODAT, VDOP, ZINTER, NMOD, MAXMOD, 
+     >                 BTAUMAX_REACHED, ILINE_ACTIVE, NLINE_ACTIVE, 
+     >                 XMAXLINL)
 
 C***********************************************************************
 C***  CALLED FROM: OBSFRAM
@@ -34,7 +36,7 @@ C***********************************************************************
       REAL OPALFIN(MAXXN,NBLINE), ETALFIN(MAXXN,NBLINE)
       REAL OPARAY(LTOT), ETARAY(LTOT), ETACRAY(LTOT)
       REAL RRAY(LTOT), ZRAY(LTOT), XCMF(LTOT), DELXLAP(NBLINE)  
-      INTEGER IPOINTERPHITAB(NBLINE)
+      INTEGER IPOINTERPHITAB(NBLINE), ILINE_ACTIVE(NBLINE)
       REAL, DIMENSION(MAXLAP,NDDIM,MAXMOD) :: AVOIGT, GRIEMPAR
       REAL OPAFINE(MAXXN),ETAFINE(MAXXN),SFINE(MAXXN),ZFINE(MAXXN)
       REAL OPAFC(MAXXN), ETAFC(MAXXN), CSFINE(MAXXN)
@@ -43,13 +45,15 @@ C***********************************************************************
       REAL OPAFE(NDDIM,NFLDIM,MAXMOD), ETAFE(NDDIM,NFLDIM,MAXMOD)
       CHARACTER(8), DIMENSION(NBLINE) :: LINPRO 
       REAL, DIMENSION(NBLINE) :: XMAXLIN
+      REAL, DIMENSION(NDDIM,NBLINE) :: XMAXLINL
       REAL POROLENGTHRAY(LTOT), POROLENGTHFINE(MAXXN)
       INTEGER, DIMENSION(NATOM) :: KODAT
-      REAL ZINTER(2)      
+      REAL ZINTER(4)
       REAL, DIMENSION
      > (-NFDIMPHITAB:NFDIMPHITAB, NDDIM, NLDIMPHITAB,MAXMOD) :: PHITAB
 
       LOGICAL LASER, BIRONLINES, CORE, bHYROGEN, DEBUG
+      LOGICAL BTAUMAX_REACHED
 
 C***  next declarations needed only with IMPLICIT NONE
       REAL P, Q, WPIINV, XI, EPS, EPS2, DXFINE, DXMAX, DZFINE, RFINE
@@ -66,7 +70,10 @@ C***  next declarations needed only with IMPLICIT NONE
       INTEGER I, NA, NATOM, KCMF_M, KCMF_P, NLOC, NLOBLFI, NLOBLLA
       INTEGER LL, IMOD, NMOD, IVERSION, LAST, KINDEX, ND, MAXXN, NBLINE
       INTEGER MAXMOD, NDADDIM, NDDIM, NFLDIM, NFDIMPHITAB, NLDIMPHITAB
-      INTEGER MAXLAP
+      INTEGER MAXLAP, LINACT, NLINE_ACTIVE
+C***  LFINE(I): ray index L of fine point I, i.e. ZRAY(L-1) > ZFINE(I) > ZRAY(L)
+      INTEGER, DIMENSION(MAXXN) :: LFINE
+      INTEGER :: LDA, LDB
 
 C***  WPIINV = 1. / SQRT(PI)
       DATA WPIINV / 0.564189583549 /
@@ -133,23 +140,12 @@ C***  Add endpont of last interval
       ZFINE(NFINE) = ZRAY(LBLUE)
 
       ENDIF 
-C**************************************************************
-
-c      if (nfine .le. 1) write (0,*) '!!!! nfine .le 1 !!!!' 
-
-c      DO i=1, nfine
-c         write (0,*) 'i, zfine =', i, zfine(i)
-c      enddo
-c
-c      stop 'test'
-
-ccccccccccccccccccc begin steinbruch ccccccccccccccccccccccc      DXFINE = DXMAX
       
 C** Interpolates the other arrays (ETA, OPA...) 
-
       L=2 ! meaning that ZRAY(L-1) > ZFINE(I) > ZRAY(L)
       DO I=1, NFINE
          IF (ZFINE(I) .LT. ZRAY(L)) L = L + 1
+         LFINE(I) = L
          CALL SPLINPO_FAST
      >        (XI, ZFINE(I), XCMF, ZRAY, LTOT, L, DEBUG)
             XCMFFINE(I) = XI
@@ -229,7 +225,8 @@ C***        Opacities at XKCMF at (L)
 C***     Check if current point lies in second-model domain
             IMOD=1
             IF (NMOD .EQ. 2) THEN
-               IF ((ZFINE(I)-ZINTER(1))*(ZFINE(I)-ZINTER(2)) .LT. .0)
+               IF ((ZFINE(I)-ZINTER(1))*(ZFINE(I)-ZINTER(2)) .LT. .0
+     >            .OR. (ZFINE(I)-ZINTER(3))*(ZFINE(I)-ZINTER(4)).LT. .0)
      >            IMOD=2
             ENDIF
 
@@ -241,7 +238,9 @@ C***     Opacities at XKCMF at (L-1)
             IF (L-1 .LE. LMAX) THEN
                 LL = L-1
             ELSE
-                LL = 2 * LMAX - L-1
+C***            mirrored as for L above (was: 2 * LMAX - L-1, i.e. two
+C***            depth points too far out)  -- wrh + Claude, 9-Dec-2026
+                LL = 2 * LMAX - (L-1)
             ENDIF
             OPAFELM = WIF_M * OPAFE(LL,KCMF_M,IMOD) 
      >              + WIF_P * OPAFE(LL,KCMF_P,IMOD)
@@ -257,7 +256,9 @@ C***        Adding up Iron to the total Opacity/Emissivity
          ENDIF
 C***     -- end of iron branch ---
 
-         DO NLOC=NLOBLFI,NLOBLLA
+ccc         DO NLOC=NLOBLFI,NLOBLLA
+         DO LINACT = 1, NLINE_ACTIVE
+            NLOC = ILINE_ACTIVE(LINACT)
             OPALFIN(I,NLOC) = Q * OPALRAY(L-1,NLOC) +
      >                          P * OPALRAY(L,NLOC)
             ETALFIN(I,NLOC) = Q * ETALRAY(L-1,NLOC) +
@@ -289,16 +290,26 @@ C***     have not been calculated yet (for Subr. STARKPROF)
 C***     Check if current point lies in second-model domain
          IMOD=1
          IF (NMOD .EQ. 2) THEN
-            IF ((ZFINE(I)-ZINTER(1))*(ZFINE(I)-ZINTER(2)) .LT. .0) 
+            IF ((ZFINE(I)-ZINTER(1))*(ZFINE(I)-ZINTER(2)) .LT. .0
+     >          .OR. (ZFINE(I)-ZINTER(3))*(ZFINE(I)-ZINTER(4)) .LT. .0)
      >         IMOD=2
          ENDIF
 
 C***     ADD LINE PLUS CONTINUUM OPACITIES
-         DO NLOC=NLOBLFI,NLOBLLA
-            NA = IND_ELLINE(NLOC) !NA ist the element index corresponding to the line
+         DO LINACT = 1, NLINE_ACTIVE
+            NLOC = ILINE_ACTIVE(LINACT)
+            NA = IND_ELLINE(NLOC) ! element index corresponding to the line
             XI = XCMFFINE(I) - DELXLAP(NLOC)
-C***        Max. bandwidth holds for all profile types!
-            IF (ABS(XI) .GT. XMAXLIN(NLOC)) CYCLE
+C***        Max. bandwidth for the specific line: XMAXLIN
+ccc            IF (ABS(XI) .GT. XMAXLIN(NLOC)) CYCLE
+C***        Depth points (mirrored at the symmetry plane) of the ray segment
+            LDA = LFINE(I) - 1
+            IF (LDA .GT. LMAX) LDA = 2 * LMAX - LDA
+            LDB = LFINE(I)
+            IF (LDB .GT. LMAX) LDB = 2 * LMAX - LDB
+            IF (ABS(XI) .GT. MAX(XMAXLINL(LDA,NLOC), XMAXLINL(LDB,NLOC)))
+     >         CYCLE
+
             IF (LINPRO(NLOC) .EQ. '        ') THEN
                PHI = EXP(-XI*XI / DD_VDOPDU_FINE_SQRD(I,NA))
                PHI = PHI * DD_VDOPDU_FINE_NORMFAC(I,NA)
@@ -439,17 +450,26 @@ C***        have not been calculated yet (for Subr. STARKPROF)
 C***        Check if current point lies in second-model domain
             IMOD=1
             IF (NMOD .EQ. 2) THEN
-               IF ((ZFINE(I+1)-ZINTER(1))*(ZFINE(I+1)-ZINTER(2)) .LT. .0) 
-     >            IMOD=2
+              IF ((ZFINE(I+1)-ZINTER(1))*(ZFINE(I+1)-ZINTER(2)) .LT. .0
+     >             .OR.(ZFINE(I+1)-ZINTER(3))*(ZFINE(I+1)-ZINTER(4))
+     >             .LT. .0) IMOD=2
             ENDIF
 
 C***        ADD LINE PLUS CONTINUUM OPACITIES
-            DO NLOC=NLOBLFI,NLOBLLA
+            DO LINACT = 1, NLINE_ACTIVE
+               NLOC = ILINE_ACTIVE(LINACT)
                NA = IND_ELLINE(NLOC) !NA ist the element index corresponding to the line
                XI = XCMFFINE(I+1) - DELXLAP(NLOC)
 C***           Max. bandwidth holds for all profile types!
-cc               IF (ABS(XI) .GT. XMAX) CYCLE
-               IF (ABS(XI) .GT. XMAXLIN(NLOC)) CYCLE
+ccc               IF (ABS(XI) .GT. XMAXLIN(NLOC)) CYCLE
+C***           Depth points (mirrored at the symmetry plane) of the ray segment
+               LDA = LFINE(I+1) - 1
+               IF (LDA .GT. LMAX) LDA = 2 * LMAX - LDA
+               LDB = LFINE(I+1)
+               IF (LDB .GT. LMAX) LDB = 2 * LMAX - LDB
+               IF (ABS(XI) .GT. 
+     >             MAX(XMAXLINL(LDA,NLOC), XMAXLINL(LDB,NLOC))) CYCLE
+
                IF (LINPRO(NLOC) .EQ. '        ') THEN
 C***              DOPPLER BROADENING ONLY: GAUSS PROFILE
                   PHI = EXP(-XI*XI / DD_VDOPDU_FINE_SQRD(I+1,NA))
@@ -550,6 +570,7 @@ C***        LASER condition for that interval (LINE)
 
             IF (TAU(I+1) .GT. TAUMAX) THEN
                LAST = I + 1
+               BTAUMAX_REACHED = .TRUE.
                GOTO 51
             ENDIF 
 
@@ -633,6 +654,7 @@ C***        LASER condition for that interval (Continuum)
 
          IF (TAUC(I+1) .GT. TAUMAX) THEN
             LAST = I + 1
+            BTAUMAX_REACHED = .TRUE.
             GOTO 52
          ENDIF 
 

@@ -1,6 +1,6 @@
       SUBROUTINE FEDAT (ROUTINE, INDEXMAX, NFEREADMAX, IONLOW, IONTOP,
      &                  MAXATOM, NDIM, MAXIND, MAXKONT,       
-     &                  NATOM, N, LASTFE, LASTKON, LASTIND, MAXFEIND, 
+     &                  NATOM, N, LASTFE, LASTKON, LASTINDAUTO, MAXFEIND, 
      &                  EINST, SIGMAFE, INDRB, INDRF, IFENUP, 
      &                  IFELOW, INDNUP, INDLOW, KONTNUP, KONTLOW,
      &                  LEVEL, ELEMENT, SYMBOL, ATMASS, STAGE,
@@ -23,7 +23,7 @@ C **********************************************************************
 
 C***  Local dimensions:
 C***  Maximum number of bound-bound transitions within one ion
-      PARAMETER ( NBBMAX  = 400 )
+      PARAMETER ( NBBMAX  = 2000 )
 C***  NIONMAX must cover the number of Iron Ionization stages in the FEDAT file
       PARAMETER ( NIONMAX =  25 )
 C***  NROMMAX: Roman Numbers encoded: cf. DATA-Statement for ROMNUM 
@@ -346,12 +346,24 @@ C ***   STORE LEVEL-NUMBERS IN INDEX-ARRAYS
           KONTNUP(KONT) = NUP
           KONTLOW(KONT) = LOW
           
-C ***   CREATE POINTER AT STARTING INDICES OF RBF TRANSITION-DATA         
-          IF (J.EQ.1) THEN
-            INDRF(KONT) = INDEX + 1
-          ELSE
-            INDRF(KONT) = NX_B(J-1) + 2 + INDRF(KONT-1)
-          ENDIF
+C***    NOTE: The following block has been commented on 26-May-2026, 
+C              because:
+C              a) INDRF potentially overruns its array boundary;
+C                 the index KONT may not start from INDEX, but from 1
+C                 This has been corrected in the below (but commented)
+C                 code by having replaced "KONT" by "KONT-LASTKONT"
+C                 (yet untested)
+C              b) INDRF stays unused anyhow; it was probably prepared
+C                 for detailed frequency-dependent radiative bound-free 
+C                 cross sections, which have not been implemented yet
+C              See also PoWR-Memo 20260526.txt
+C
+CC ***   CREATE POINTER AT STARTING INDICES OF RBF TRANSITION-DATA         
+C          IF (J.EQ.1) THEN
+C            INDRF(KONT-LASTKONT) = INDEX + 1
+C          ELSE
+C            INDRF(KONT-LASTKONT) = NX_B(J-1) + 2 + INDRF(KONT-LASTKONT-1)
+C          ENDIF
           
 C ***   READ TRANSITION DATA          
           CALL COUNT(J, ISTR)
@@ -423,24 +435,22 @@ C *** SAVE ARRAY-LENGHTS
       LASTKON  = KONT
       LASTFE   = IND
 
-C *** STEAL: ADD IRON TRANSITIONS TO 'NORMAL' TRANSITIONS
-      IF (ROUTINE(:5) .EQ. 'STEAL' .OR. 
-     >    ROUTINE(:7) .EQ. 'WRSTART') THEN
-         IF (LASTIND+LASTFE .GT. MAXIND) THEN
-           WRITE (0,'(A)') '*** Dimension MAXIND insufficient !' 
-           WRITE (0,'(A,I5)') '*** Available: MAXIND = ', MAXIND
-           WRITE (0,'(A,I5)') '*** Required : MAXIND = ', LASTIND+LASTFE
-           STOP            '*** ERROR STOP IN FEDAT *********'
-         ENDIF
-         DO K=1, LASTFE
-            INDNUP(LASTIND+K) = IFENUP(K)
-            INDLOW(LASTIND+K) = IFELOW(K)
-            KEYCBB(LASTIND+K) = 'NULL'
-         ENDDO
-
-         LASTIND = LASTIND + LASTFE 
+C***  Dimension check
+      IF (LASTINDAUTO+LASTFE .GT. MAXIND) THEN
+         WRITE (0,'(A)') '*** Dimension MAXIND insufficient !' 
+         WRITE (0,'(A,I5)') '*** Available: MAXIND = ', MAXIND
+         WRITE (0,'(A,I5)') 
+     >            '*** Required : MAXIND = ', LASTINDAUTO+LASTFE
+         STOP            '*** ERROR STOP IN FEDAT *********'
       ENDIF
-C***  END OF 'STEAL'-BRANCH
+      
+C***  Append the Superline indices to the line-transition vectors 
+      DO K=1, LASTFE
+         INDNUP(LASTINDAUTO+K) = IFENUP(K)
+         INDLOW(LASTINDAUTO+K) = IFELOW(K)
+C***     set valid keyword for bound-bound collision rates
+         KEYCBB(LASTINDAUTO+K) = 'NULL'
+      ENDDO
 
       CALL CLOSMS(21,IERR)
             

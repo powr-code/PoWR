@@ -6,9 +6,10 @@
      >                     NATOM, EION, EINST, COCO, KEYCBB,
      >                     KEYCBF, IONGRND, ALTESUM, MAXIND,
      >                     SIGMATHK, SEXPOK, EDGEK, MAXATOM, 
-     >                     LASTKON, LASTIND, OPAROSS, TOLD, RADIUS,
+     >                     LASTKON, LASTIND, LASTINDAUTO, LASTINDALL, 
+     >                     OPAROSS, TOLD, RADIUS,
      >                     RSTAR, OPALAMBDAMEAN, OPASMEANTC, 
-     >                     DTKUBAT, BCOLLIDONE)
+     >                     DTKUBAT, BCOLLIDONE, MAINQN)
 C***********************************************************************
 C***  calculates the Q values for the THERMAL BALANCE method 
 C***  cf. Kubat et al. (1999), Kubat (2001) 
@@ -19,10 +20,10 @@ C***********************************************************************
 
       IMPLICIT NONE
                     
-      INTEGER, INTENT(IN) :: ND, NF, N, NDIM, NATOM, MAXIND,
-     >                       LASTKON, LASTIND, MAXATOM
+      INTEGER, INTENT(IN) :: ND, NF, N, NDIM, NATOM, MAXIND, MAXATOM,
+     >                       LASTKON, LASTIND, LASTINDAUTO, LASTINDALL
       INTEGER, DIMENSION(N), INTENT(IN) :: NOM
-      INTEGER, DIMENSION(NDIM), INTENT(IN) :: IONGRND, NCHARG
+      INTEGER, DIMENSION(NDIM), INTENT(IN) :: IONGRND, NCHARG, MAINQN
       INTEGER, DIMENSION(MAXIND), INTENT(IN) :: INDNUP, INDLOW
       INTEGER, DIMENSION(LASTKON), INTENT(IN) :: KONTNUP, KONTLOW,
      >                                           KEYCBF
@@ -261,12 +262,12 @@ C***    a temperature being enhanced by 1%
         TLmod = 1.01*TL
         CALL COLLI (NDIM,N,ENLTE,TLmod,ENE,NCHARG,ELEVEL,EINST,DCRATEDT,
      >          EION,COCO,KEYCBB,WEIGHT,ALTESUM,NATOM,NOM,KODAT,
-     >          INDNUP,INDLOW,LASTIND,KONTNUP,KONTLOW,LASTKON,KEYCBF,
-     >          IONGRND)
+     >          INDNUP, INDLOW, LASTIND, LASTINDAUTO, LASTINDALL, 
+     >          KONTNUP, KONTLOW, LASTKON, KEYCBF, IONGRND,MAINQN)
         CALL COLLI (NDIM,N,ENLTE,TL,ENE,NCHARG,ELEVEL,EINST,CRATE,
      >          EION,COCO,KEYCBB,WEIGHT,ALTESUM,NATOM,NOM,KODAT,
-     >          INDNUP,INDLOW,LASTIND,KONTNUP,KONTLOW,LASTKON,KEYCBF,
-     >          IONGRND)
+     >          INDNUP, INDLOW, LASTIND, LASTINDAUTO, LASTINDALL, 
+     >          KONTNUP, KONTLOW, LASTKON, KEYCBF, IONGRND,MAINQN)
         DO I=1, N
           DO J=1, N
             !calculate temperature derivative
@@ -280,7 +281,10 @@ C             always those CRATE is used which does not contain it. This
 C             differs between line transitions and ionizations
 
 C***    line transition collisions
-        DO IND=1,LASTIND
+        DO IND=1, LASTINDALL
+C***       Special treatment required for DRTRANSITS - see RADNET
+ccc        currently just neglected
+           IF (IND .GT. LASTIND .AND. IND .LE. LASTINDAUTO) CYCLE
             NUP=INDNUP(IND)
             LOW=INDLOW(IND)
             W=ELEVEL(NUP)-ELEVEL(LOW)

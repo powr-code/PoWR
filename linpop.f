@@ -1,12 +1,12 @@
       SUBROUTINE LINPOP (T,RNE,ENTOT,ITNE,POPNUM,DEPART,POPLTE,POP1,
      >   N,ENLTE,WEIGHT,NCHARG,EION,ELEVEL,EN,EINST,LEVEL,
      >   FWEIGHT,XJC,NF,XJL,WCHARM,SCOLD,
-     >   XJLAPP,
+     >   XJLAPP, XLAMAPPMEAN, bUSEALO, ALOMIN, bLAMAPPCOLI,
      >   DM, V1,V2,GAMMAC,GAMMAL,EPSILON,
      >   NOTEMP,DELTAC,GAMMAR,IPRICC,IPRILC,MODHEAD,JOBNUM,IFRRA,ITORA,
      >   RADIUS,RSTAR,OPA,ETA,THOMSON,IWARN,MAINPRO,MAINLEV,
-     >   VELO,GRADI, VDOP,NFLDIM,PHI,PWEIGHT,
-     >   LASTIND,LAINDHI,
+     >   VELO,GRADI, VDOPUNIT,NFLDIM,PHI,PWEIGHT,
+     >   LASTIND, LASTINDAUTO, LASTINDALL, 
      >   SIGMAKI,
      >   ND,LSRAT,CRATE,RRATE,RATCO,ALPHA,SEXPO, 
      >   ADDCON1, ADDCON2, ADDCON3, 
@@ -33,7 +33,7 @@ C***  IRON
      >   VDOPFE, DXFE, XLAM0FE,
      >   MAXFEACT, BFECHECK, BFEWING,
      >   DFEINDR, SIGMAFE, OPAFE, ETAFE, 
-     >   INDEXMAX, BFEMODEL, BNUEFE, 
+     >   INDEXMAX, BFEMODEL, BNUEFE, BDIAG,
 C***
      >   NF2, NDDIM, 
      >   XKMIN, XKMAX, XKMID, XKRED, XKRED_CORE, XKBLUE_CORE, 
@@ -42,7 +42,7 @@ C***
      >   IPLOT_XJLAPP, IPLOT_XJCAPP, LPLOT_XJCAPP, NITER_PLOT_JAPP, 
      >   BPLOTAPP, PWEIGHTCL, WS, BRDIVFAILED, BNEWTONRESET, 
      >   IWARN_NEG_XJCAPP, IWARN_NEG_XJLAPP,
-     >   XJLAPPNEW, 
+     >   XJLAPPNEW, OPL, 
      >   XLAM_FINE_START, XLAM_FINE_END, RUDLINE, IMAXPOP,
 C***  New Fine-spaced WCHARM handling
      >   IFF_MAX, IFF_MAX_MS, FF_INFO, IFF_DK, IFF_WCHARM, WCHARM_FINE, 
@@ -54,7 +54,7 @@ C***  Settings for ZERO_RATES (not yet implemented), BROYDEN TWOPOINT, and AUTO_
 C***  Fe rate temperature correction
      >   CORRS, DEXFAC, bFeTCORR,
 C***  Contants consitence check
-     >   NDIM_steal, MAXIND_steal, NFDIM_steal, MAXFEIND_steal)
+     >   NDIM_steal, MAXIND_steal, NFDIM_steal, MAXFEIND_steal,MAINQN)
 
 C*******************************************************************************
 C***  CALCULATION OF NEW NLTE POPULATION NUMBERS (ARRAY POPNUM)
@@ -71,20 +71,26 @@ C***  obsolete and was removed (28-Oct-2002, wrh).
 C***  Throughout LINPOP, T(L) is the actual (TNEW) temperature after it 
 C***  was updated by TEMPCORR. This might be considered to be changed, 
 C***  i.e. SOLD might be better estimated with TOLD. (???)
+C***  LEVEL DISSOLUTION (CARDS option DISSOLVED-LEVELS): see module COMLEVELDISS
 C*******************************************************************************
 
-      IMPLICIT NONE
+      USE COMLEVELDISS
 
-      INTEGER, PARAMETER :: MAXIND  =       20000 
-      INTEGER, PARAMETER :: NDIM    =        1560 
+      IMPLICIT NONE
+C***  Functions of the level dissolution (see module COMLEVELDISS)
+      LOGICAL, EXTERNAL :: LDELEM
+      INTEGER, EXTERNAL :: KEDGELD
+
+      INTEGER, PARAMETER :: MAXIND  =       45000 
+      INTEGER, PARAMETER :: NDIM    =        2560 
       INTEGER, PARAMETER :: NFDIM   = 2*NDIM + 400
 
-      INTEGER, PARAMETER :: MAXFEIND  =       2500 
+      INTEGER, PARAMETER :: MAXFEIND  =      10000 
 
       INTEGER, INTENT(IN) :: ND, NDDIM, N, NF, JOBNUM, MAXION, NFLDIM,
      >                       MAXLAP, NATOM, LASTKDR, MAXFINE, INDEXMAX,
      >                       IFF_MAX, IFF_MAX_MS, MAXATOM, LASTKON,
-     >                       LASTIND, MAXAUTO, LAINDHI, NKONV_THRESH
+     >          LASTIND, MAXAUTO, LASTINDAUTO, LASTINDALL, NKONV_THRESH
 
       INTEGER, DIMENSION(MAXFEIND) :: INDRB, INDRF, IFRBSTA, IFRBEND,
      >                                IFENUP, IFELOW, INDFEACT
@@ -99,6 +105,7 @@ C*******************************************************************************
       REAL, DIMENSION(MAXIND) :: XRED, XBLUE, SLOLD, DETAL, OPAL, 
      >                           SLNEW, DOPAL, SCOLIND, SCNEIND,
      >                           OPACIND, XRED0, XBLUE0, OPALOLD
+      LOGICAL, DIMENSION(LASTINDAUTO) :: bUSEALO
       REAL, DIMENSION(4, MAXIND) :: COCO
 
       COMMON /COMIND/  INDNUP, INDLOW, XRED,XBLUE, SLOLD, DETAL, OPAL,
@@ -126,12 +133,13 @@ C*******************************************************************************
      >                         DRJLW, DRJLWE, DRLJW
       REAL, DIMENSION(NDIM+2) :: V1, V2, EN, BRS, BRSP, BRY, DTEST
       REAL, DIMENSION(4, NDIM) :: ALTESUM
-      INTEGER, DIMENSION(NDIM) :: NCHARG, IONGRND
+      INTEGER, DIMENSION(NDIM) :: NCHARG, IONGRND, MAINQN
       REAL, DIMENSION(NDIM, NDIM) :: EINST, CRATE, RRATE
       REAL, DIMENSION(NDIM+2,NDIM+2) :: RATCO, DM, AOFF, 
      >                                  ATEST, BTEST, SCRATCH
 
-      REAL, DIMENSION(ND,LAINDHI) :: XJL
+      REAL, DIMENSION(ND,LASTINDALL) :: XJL
+      REAL, DIMENSION(ND,LASTINDAUTO) :: XLAMAPPMEAN
       REAL, DIMENSION(ND, 5) :: XJL_PLOTDATA
       REAL, DIMENSION(ND, 4) :: XJC_PLOTDATA_I
 
@@ -154,15 +162,15 @@ C*******************************************************************************
       INTEGER, DIMENSION(N) :: NOM
       REAL, DIMENSION(ND,LASTIND) :: WFELOW, WFENUP
       LOGICAL :: BRDIVFAILED, BMONOTONIC, bFeTCORR
-      LOGICAL, DIMENSION(LASTIND) :: BDIAG, RUDLINE
+      LOGICAL, DIMENSION(MAXIND) :: BDIAG, RUDLINE
       LOGICAL, DIMENSION(LASTKON) :: NRB_CONT
       LOGICAL, DIMENSION(MAXIND) :: LINE, BLASERL
       INTEGER, DIMENSION(MAXIND) :: LINEINDEX, NUPACT, LOWACT
       REAL, DIMENSION(MAXIND) :: XLAMZERO, XLAMSOR, XLAMMIN, XLAMMAX,
      >                           ETAL, XKMIN, XKMAX, XKMID, XKRED, 
      >                           DEXFAC
-      REAL, DIMENSION(LASTIND) :: XJLAPP
-      INTEGER, DIMENSION(LASTIND) :: NBLENDS
+      REAL, DIMENSION(MAXIND) :: XJLAPP
+      INTEGER, DIMENSION(MAXIND) :: NBLENDS
       INTEGER, DIMENSION(LASTKDR) :: KODRNUP, KODRLOW
       REAL, DIMENSION(ND,NF) :: WJC, WCHARM, XJC
 
@@ -180,11 +188,10 @@ C*******************************************************************************
      >                      XDATA
 
       CHARACTER(4) :: VERSION
-      CHARACTER(4), DIMENSION(LASTIND) :: KEYCBB
-C      CHARACTER*(*), DIMENSION(N) :: LEVEL
+      CHARACTER(4), DIMENSION(MAXIND) :: KEYCBB
       CHARACTER(10), DIMENSION(N) :: LEVEL
       CHARACTER(10), DIMENSION(ND) :: MAINPRO, MAINLEV
-      CHARACTER*10 ELEMENT(NATOM)
+      CHARACTER(10), DIMENSION(NATOM) :: ELEMENT
 
       LOGICAL, DIMENSION(N,ND) :: ZERO_RATES
       INTEGER, DIMENSION(NDIM) :: NZERORATES, LMINZERORATES, LMAXZERORATES
@@ -192,7 +199,6 @@ C      CHARACTER*(*), DIMENSION(N) :: LEVEL
       REAL, DIMENSION(10) :: FF_INFO
       INTEGER, DIMENSION(IFF_MAX) :: IFF_DK, IFF_WCHARM
       REAL, DIMENSION(IFF_MAX) :: WCHARM_FINE
-      
       INTEGER :: L, I, J, K, ITMAX, ITWARN, NRANK, IND, IPRICC, IPRILC,
      >           NPLUS1, NPLUS2, NOUT, ITBR, NBRCANC, NKONVER, IADR16,
      >           INEGMIN, INEGMAX, LNEGMIN, LNEGMAX, NEGINTL, NEGINTC,
@@ -207,15 +213,15 @@ C      CHARACTER*(*), DIMENSION(N) :: LEVEL
      >           iPopMinViolations, iZRType, iAMT
       REAL :: RSTAR, GAMMAC, GAMMAD, GAMMAL, GAMMAR, DELTAC, EPSILON, 
      >        EPSDN, TL, TOLD, EDGE, EDGELAM, ERXMIN, WJCMIN, DELTAX,
-     >        VDOP, VDOPFE, WAVENUM, XMAX, OPARL, FN, FNOLD, 
-     >        FTN, FTNOLD, TSAVE, TMID, DTDR, TEFF, TLAST,  
+     >        VDOPUNIT, VDOPFE, WAVENUM, XMAX, OPARL, FN, FNOLD, 
+     >        FTN, FTNOLD, TSAVE, TMID, DTDR, TEFF, TLAST, ALOMIN, 
      >        ENE, BRRESET, BRRES2, TLOG, ROOTTL, XLAM, XLAMLOG, W, W3,
      >        PRESIG, GIII, POPMIN, OPATHOM, DXFE, XLAM0FE, DFEINDR,
      >        SUM, ENMIN, ENMAX, ENNEW, XLAM_FINE_START, XLAM_FINE_END,
      >        IFF_N_MS, SMALLPOP, CORRLAST      
 
 C***  Iteration Sequence output ("Scharmer-Tapete")
-      CHARACTER(1), DIMENSION(100) :: ITCODE        !@todo: warum nicht auf ND dimensionieren?
+      CHARACTER(1), DIMENSION(100) :: ITCODE        !@todo: warum nicht auf ITMAX dimensionieren?
 
 C***  tiefenabh. clumping nach goetz
       REAL, DIMENSION(NDDIM) :: DENSCON, FILLFAC
@@ -236,6 +242,9 @@ C***  AUTO_MODIFY FACILITY
      >           BXJLAPPNEW, BXJCAPPNEW, BXJLAPPCORE, BNEWOPER,
      >           BPLOTAPP, bFFASSET, bRELSCHARMERACC, bUseTWOPNT 
 
+C***  SETXJL switch (in COMA)    
+      LOGICAL :: bLAMAPPCOLI
+      
 C***  Split switch
       LOGICAL :: bBLOCKINVERSION, bUseDMFILE
 
@@ -245,7 +254,7 @@ C***  Warning counter for negative continuum opacities --> PRICORR
       COMMON / COMNEGC / NEGINTC,INEGMINC,INEGMAXC,LNEGMINC,LNEGMAXC
       COMMON / COMITWA / ITWARN, ITMAX
 
-      CHARACTER(8) :: OPC
+      CHARACTER(8) :: OPC, OPL
 
       INTEGER, EXTERNAL :: IDX, ISMAX, ISRCHFGT
       REAL, EXTERNAL :: ERF
@@ -286,15 +295,6 @@ C***  Check for consitency of the constants
         STOP 'FATAL ERROR IN STEAL'
       ENDIF
       
-C***  Operator Versions:
-      WRITE (hCPR,*)
-      WRITE (hCPR,'(5A12)')
-     >  'Operator:', 'Continuum', 'Lines', 'R-Lines', 'Fe-Lines'
-      WRITE (hCPR,'(2A12)')
-     >  ' ', OPC
-      WRITE (hCPR,*)
-
-
 C***  DEMANDED ACCURACY OF THE NEWTON-RAPHSON ITERATION
       IF (bRELSCHARMERACC) THEN
         EPSDN = MAX(EPSILON, CORRLAST) * 0.03
@@ -392,13 +392,14 @@ C***      NEWTON-RAPHSON ITERATIONS
 
 C***  REMOVE NEGATIVE LINE INTENSITIES
       NEGINTL=0
-      INEGMIN=LAINDHI
+      INEGMIN=LASTINDALL
       INEGMAX=0
       LNEGMIN=ND
       LNEGMAX=0
+C***  Normal lines
       DO L=1,ND
-        DO IND=1,LASTIND
-          IF (EINST(INDLOW(IND),INDNUP(IND)) .EQ. -2.) EXIT
+        DO IND=1, LASTIND
+ccc          IF (EINST(INDLOW(IND),INDNUP(IND)) .EQ. -2.) CYCLE
           IF (XJL(L,IND) .LT. .0) THEN
             XJL(L,IND) = .0
             NEGINTL=NEGINTL+1
@@ -408,8 +409,8 @@ C***  REMOVE NEGATIVE LINE INTENSITIES
             IF (L   .GT. LNEGMAX) LNEGMAX = L
           ENDIF
         ENDDO
-        DO IND=LASTIND+1,LAINDHI
-          IF (KRUDAUT(IND) .EQ. 1) EXIT
+        DO IND=LASTIND+1, LASTINDALL
+ccc          IF (KRUDAUT(IND-LASTIND) .EQ. 1) CYCLE
           IF (XJL(L,IND) .LT. .0) THEN
             XJL(L,IND) = .0
             NEGINTL=NEGINTL+1
@@ -458,7 +459,14 @@ C***  AT ALL DEPTH POINTS
      >            MAXATOM,SIGMATHK,SEXPOK,EDGEK,KODAT,XDATA,
      >            KONTNUP,KONTLOW,LASTKON,FILLFAC, WJC, OPC, WJCMIN, 
      >            BPLOCC, LPLOCC, KPLOCC, KANAL)
- 
+
+C***  Operator Versions:
+      WRITE (hCPR,*)
+      WRITE (hCPR,'(5A)')
+     >  'Operator:  ', 'Continua  ', 'Lines     ', 'Fe-Lines  '
+      WRITE (hCPR,'(11X, 3(A,2X))') OPC, OPL
+      WRITE (hCPR,*)
+
 C***  GENERATE LINE FREQUENCY GRID AND INTEGRATION WEIGHTS
       CALL FLGRID (NFLDIM,NFL,PHI,PWEIGHT,DELTAX,XMAX)
       ERXMIN=ERF(-XMAX)
@@ -470,14 +478,30 @@ C***  PRE-CALCULATE FREQUENCY INDICES OF IONIZATION EDGES
         EDGE=ELEVEL(NUP)+EION(LOW)-ELEVEL(LOW)
         EDGELAM=1.E8/EDGE
         NFEDGE(KON)=ISRCHFGT (NF,XLAMBDA,1,EDGELAM) - 1
+C***    LEVEL DISSOLUTION: the bound-free cross sections extend below 
+C***    the edge (pseudo-continuum) -> NFEDGE is the last frequency 
+C***    index where the (effective) cross section can be non-zero
+C***    (only for the elements selected for level dissolution)
+        IF (BLEVELDISS) THEN
+          IF (LDELEM(NOM(LOW), KODAT, MAXATOM)) 
+     >      NFEDGE(KON) = MAX (NFEDGE(KON), 
+     >        KEDGELD (EDGE, FLOAT(NCHARG(LOW)+1), NF, XLAMBDA))
+        ENDIF
       ENDDO
  
 C***  GENERATE LOGICAL VARIABLE AS SWITCH FOR RUDIMENTAL LINES
 C***         --- OPTIMIZATION OF SUBR. DERIV ---
+C***  Normal lines
       DO IND=1, LASTIND
         NUP=INDNUP(IND)
         LOW=INDLOW(IND)
         RUDLINE(IND) = EINST(LOW,NUP) .EQ. -2.
+      ENDDO
+C***  Stabilizing lines
+      DO IND=LASTIND+1, LASTINDAUTO
+        NUP=INDNUP(IND)
+        LOW=INDLOW(IND)
+        RUDLINE(IND) = (KRUDAUT(IND-LASTIND) .EQ. 1)
       ENDDO
 
 C***  Initialize counters for ZERO_RATES
@@ -487,6 +511,9 @@ C***  Initialize counters for ZERO_RATES
         LMAXZERORATES(J) = 0
       ENDDO
 
+      IF (bLAMAPPCOLI) THEN
+        WRITE (hCPR,'(A)') ' ALO version: XJLAPP COLI'
+      ENDIF
       IF (bBLOCKINVERSION) THEN
         WRITE (hCPR,'(A)') ' DM Inversion: SPLIT'
       ELSE
@@ -498,7 +525,9 @@ C***  Initialize counters for ZERO_RATES
         WRITE (hCPR,'(A)') ' FERAT T Correction: OFF'
       ENDIF
 
-      CALL LOAD_FF(ND, NDDIM, MODHEAD, JOBNUM, bFFASSET,
+C***  Read file FFASSET if corresponding ALO-LINE operator requested
+      IF (OPL=='CORE' .OR. OPL=='NEW')
+     >  CALL LOAD_FF(ND, NDDIM, MODHEAD, JOBNUM, bFFASSET, OPL, 
      >             FF_INFO, IFF_DK, IFF_N_MS, IFF_MAX_MS)
       
       
@@ -532,7 +561,7 @@ ccc   TOLD is parameter of CALL COMA, goes to SETXJC and SETXJL
       TOLD=TL 
 
 C***  IRON: IRON-LINES ARE CALCULATED WITH DIAGONAL OPERATOR
-      DO IND=1, LASTIND
+      DO IND=1, LASTINDALL
          BDIAG(IND) = NOM(INDLOW(IND)) .EQ. KODAT(26)
          IF (GAMMAD .GT. 0.) THEN
 ccc   Der Sinn BEIDER nachstehenden Daempfungs-Varienten ist dunkel ... 
@@ -545,22 +574,35 @@ cc            WFENUP(L,IND) = WFENUP(L,IND)*EXP(1.-GAMMAD)
             WFELOW(L,IND) = 0.
             WFENUP(L,IND) = 0.
          ENDIF
+
+        IF (IND <= LASTINDAUTO .AND. bLAMAPPCOLI) THEN
+C***      NULL ALO TERMS in CASE OF GAMMAR and GAMMAL = 0
+          bUSEALO(IND) = .TRUE.
+          IF (GAMMAL <= .0 .AND. GAMMAR <= .0 .AND. .NOT. BDIAG(IND)) THEN
+C**         Do not use ALO for line transitions if GAMMAs are switched off        
+            bUSEALO(IND) = .FALSE.
+            IF (bLAMAPPCOLI) THEN
+              XLAMAPPMEAN(L, IND) = 0.
+            ENDIF
+          ENDIF         
+        ENDIF
       ENDDO
 
 C***  DETERMINE THE CORE-CONFINING FREQUENCIES XRED, XBLUE OF THE LINES
 C***  AT THE CURRENT DEPTH POINT
 C***  Note for clumping: Line opacities calculated with average opacity. 
 C***  This only holds if DENSCON = 1. / FILLFAC !!!
-      IF (GAMMAL .GT. .0 .OR. GAMMAR .GT .0 .OR. L .EQ. 1)
+      IF (GAMMAL .GT. .0 .OR. GAMMAR .GT .0 .OR. L .EQ. 1) 
      >      CALL LCORE (XRED0,XBLUE0,GAMMAL,LASTIND,INDLOW,INDNUP,
-     >      GAMMAR,IPRILC,MODHEAD,JOBNUM,OPALOLD,
+     >      GAMMAR,IPRILC,MODHEAD,JOBNUM,OPALOLD,LASTINDAUTO,
+     >      XLAMAPPMEAN, ALOMIN, bUSEALO, bLAMAPPCOLI,
      >      L,ND,VELO,GRADI,RADIUS,SLOLD,XMAX,ERXMIN,
-     >      VDOP,RSTAR,ENTOT,EN,NF,XLAMBDA,ELEVEL,NOM,
+     >      VDOPUNIT,RSTAR,ENTOT,EN,NF,XLAMBDA,ELEVEL,NOM,
      >      NDIM,N,NCHARG,WEIGHT,EINST,LINE,NSCHAR,BDIAG,GAMMAD)
- 
+
 C***  IN CASE OF NON-ZERO LINE CORES: 
 C***  CALCULATE BACKGROUND CONT. SOURCE FUNCTION BY INTERPOLATION
-      DO IND=1,LASTIND
+      DO IND=1, LASTINDALL
         IF (XRED0(IND) >= XBLUE0(IND)) EXIT
         WAVENUM=ELEVEL(INDNUP(IND))-ELEVEL(INDLOW(IND))
         CALL XRUDI (SCOLIND(IND),WAVENUM,SCOLD(1,L),XLAMBDA,1,NF,1)
@@ -608,7 +650,7 @@ C***  ENTRY, IF BROYDEN STEP HAS BEEN CANCELLED
 C***  RESTORE THE ORIGINAL CORE-CONFINING FREQUENCIES FOR THE PRESENT
 C***  NEWTON-RAPHSON ITERATION
 C     goetz hat diese Schleife auskommentiert
-      DO IND=1,LASTIND
+      DO IND=1, LASTINDALL
         XRED(IND)=XRED0(IND)
         XBLUE(IND)=XBLUE0(IND)
       ENDDO
@@ -657,23 +699,24 @@ C***     ----- OPTIMIZATION OF SUBR. DCOOP (CALLED FROM COMA) -----
 
 
 C***  SETUP COEFFICIENT MATRICES
-      CALL       COMA (CRATE,RRATE,RATCO,DM,N,NRANK ,NDIM,V1,ABXYZ,
+      CALL COMA (CRATE,RRATE,RATCO,DM,N,NRANK ,NDIM,V1,ABXYZ,
      > ENLTE,TL,ENE,NCHARG,ELEVEL,EINST,EION,WEIGHT,ALTESUM, XLAMBDA,
-     > FWEIGHT,XJC,NF,L,XJL,ND,XJLAPP,SLOLD,LASTIND,INDLOW,
+     > FWEIGHT,XJC,NF,L,XJL,ND,XJLAPP,SLOLD,LASTINDALL,INDLOW,
      >      INDNUP,NOM,NATOM,KODAT,NFIRST,NLAST,PHI,PWEIGHT,DELTAX,XMAX,
      >      NFL,OPAC,SCNEW,DOPA,DETA,OPAL,SLNEW,DOPAL,DETAL,SIGMAKI,
      >      ETAC,NFEDGE,EXPFAC,SCOLIND,SCNEIND,OPACIND,SIGMAFF,MAXION,
      >      NOTEMP,TOLD,KONTLOW,KONTNUP,LASTKON,RUDLINE,IONGRND,
-     >      XRED,XBLUE,WCHARM,EN,RSTAR,SCOLD,XJCAPP,VDOP,COCO, KEYCBB,
-     >      NRB_CONT, ZERO_RATES, POPMIN,
+     >      XRED,XBLUE,WCHARM,EN,RSTAR,SCOLD,XJCAPP,VDOPUNIT,COCO, 
+     >      KEYCBB, NRB_CONT, ZERO_RATES, POPMIN,
      >      IONAUTO,NAUTO,MAXAUTO,LOWAUTO,WAUTO,EAUTO,AAUTO,DRRATEN,
      >      RDIEL,RAUTO,DRJLW,DRJLWE,DRLJW,IBLENDS,MAXLAP,XLAMZERO,
      >      KODRNUP,KODRLOW,LASTKDR,KEYCBF, OPALOLD,
      >      BETA,PHIL,NBLENDS,BROYDEN,ATEST,BTEST,MAXATOM,
      >      SIGMATHK,SEXPOK,EDGEK,XDATA,RADIUS(L),
      >      XJCLP1, OPAC1, RADIUS, ITNE(L), TEFF, OPATHOM, 
-     >      LAINDHI, KRUDAUT, LEVEL, 
-     >   WFELOW, WFENUP, EN1, BDIAG, 
+     >      LASTINDAUTO, LASTIND, KRUDAUT, LEVEL, 
+     >      WFELOW, WFENUP, EN1, BDIAG, 
+     >      XLAMAPPMEAN, bLAMAPPCOLI, bUSEALO,
      >   FERATLU, FERATUL, LASTFE, FERATLU0, FERATUL0, 
 C*** Quantities for fine-frequency grid 
      >   SFINE_OLD, SFINE_NEW, MAXFINE, KONTHLP, MAXIND, XKC, XKC2,
@@ -701,7 +744,7 @@ C***  New Fine-spaced WCHARM handling
      >   IFF_MAX, IFF_MAX_MS, FF_INFO, IFF_DK, IFF_WCHARM, WCHARM_FINE, 
      >   IFF_N_MS, bFFASSET,
 C***  FERAT correction     
-     >   CORRS, DEXFAC, bFeTCORR)
+     >   CORRS, DEXFAC, bFeTCORR,MAINQN)
 
 
 C***  Update counters for ZERO_RATES
@@ -1029,6 +1072,10 @@ C***  ALTERNATIVE, FLUX-CONSERVING TEMPERATURE EQUATION
       ENDDO
 
       ENDDO depthpoints
+
+C***  LEVEL DISSOLUTION: SIGMAKI has been overwritten in COMA by the 
+C***  depth-dependent effective cross sections -> restore the original
+      IF (BLEVELDISS) SIGMAKI = SIGMAKI0LD
 C***  ENDLOOP (over all depth points) ----------------------------------------------
 
 C***  TEST OUTPUT OF NEW ELECTRON DENSITY

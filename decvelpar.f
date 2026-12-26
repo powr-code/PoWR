@@ -42,7 +42,13 @@ C***  Decodes the VELPAR line form the CARDS file
                   GOTO 92
                 ENDIF
               ENDIF
-              READ (TRYPAR, '(F10.0)', IOSTAT=IERR, ERR=92) VFINAL
+
+              IF (TRYPAR .EQ. 'FROM-VELOTABLE') THEN
+                VFINAL = .0
+                IERR = 0
+              ELSE
+                READ (TRYPAR, '(F10.0)', IOSTAT=IERR, ERR=92) VFINAL
+              ENDIF
               IF (IERR == 0) THEN
                 bParamFound(1) = .TRUE.
               ENDIF      

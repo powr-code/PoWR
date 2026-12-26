@@ -11,14 +11,15 @@
      >             ALH, BLH, CLH, 
      >             A, B, C, W, DX, 
      >             BCORE, DBDR, XIMINUS, BPDONE, XLAMK,
-     >             DJDSMO, DJDOMO, 
+     >             DJDSMO, DJDOMO,
+     >             DJDSMOD, bALOTri, DJDSMOU, DJDSMOL,
      >             FULFIL0, FULFIL1, BPLOT, BPLOT2, IPLOT, 
      >             IW_COLIMO_F, IW_COLIMO_G, IW_COLIMO_G2, BSTATIC, 
      >             CLMOETA, CLMOOPA, XHI, 
      >             RADIUS2, EPSG, GEPSB, GEPSBO, 
      >             XHOM, XHOMO, XNOM, XNOMO, 
      >             EDDIHOUTP, EDDINOUTP, EDDIHOUTOP, EDDINOUTOP,
-     >             IWARNJMNEG)
+     >             IWARNJMNEG, EPSGO)
 
 
 C********************************************************
@@ -38,14 +39,18 @@ C********************************************************
       DIMENSION EDDIF(ND), EDDIFO(ND)
       DIMENSION EDDIG(ND-1), EDDIGO(ND-1)
       DIMENSION ALH(ND-1), BLH(ND-1), CLH(ND-1)
-      DIMENSION A(ND), B(ND), C(ND), W(ND)
-      DIMENSION D(ND), E(ND), DINV(ND), DJDSMO(ND), DJDOMO(ND)
+      DIMENSION A(ND), B(ND), C(ND), D(ND), E(ND), W(ND)
+      DIMENSION DJDSMO(ND), DJDOMO(ND)
+      DIMENSION DINV(ND), DJDSMOD(ND), DJDSMOU(ND), DJDSMOL(ND)
       DIMENSION FULFIL0(ND), FULFIL1(ND)
-      DIMENSION ETAT(ND), OPAT(ND), CLMOETA(ND), CLMOOPA(ND)
+      DIMENSION CLMOETA(ND), CLMOOPA(ND)
       DIMENSION RADIUS2(ND)
       DIMENSION EPSG(ND), GEPSB(ND), GEPSBO(ND)
-      LOGICAL BPDONE, BPLOT, BPLOT2, BSTATIC, BOPAFULL
-      CHARACTER*4 REDISMODE
+C***  EDDIMIX FREQ (A. Mang, 2026-10): per-frequency eps
+C***    EPSGO = eps of the previous frequency, paired with EDDIGO in the
+C***    old-frequency terms (equal to EPSG unless EDDIMIX FREQ is set)
+      DIMENSION EPSGO(ND)
+      LOGICAL BPDONE, BPLOT, BPLOT2, BSTATIC, bALOTri
 
       INTEGER :: IWARNJMNEG
       
@@ -123,7 +128,7 @@ ccc        if (fl .lt. 0) fl = 0.
         BLH(L) = GLH(L) * XNENN
         CLH(L) = VLH(L) * XNENN
         GEPSB  (L) = 0.5 * EDDIG (L  ) * EPSG(L  ) * BLH(L  )
-        GEPSBO (L) = 0.5 * EDDIGO(L  ) * EPSG(L  ) * BLH(L  )
+        GEPSBO (L) = 0.5 * EDDIGO(L  ) * EPSGO(L ) * BLH(L  )
       ENDDO
 
       DO L=2, ND-1
@@ -256,15 +261,30 @@ c        W(ND) = 0.
      >      GLF(IPLOT), VLF(IPLOT), GLH(IPLOT), VLH(IPLOT)
         ENDIF
 
-      CALL INVTRI (A, B, C, W, ND)
+C**********************************************************************
+C***  Solve system with tridiagonal matrix to obtain solution vector
+C***   solution for XJL is rewritten in W vector
+C**********************************************************************
+      CALL LINTRIDIAGSOL (A, B, C, W, DJDSMOD, ND,
+     >                    bALOTri, DJDSMOU, DJDSMOL)
 
-C**********************************************************************
-C***  Calculate Diagonal Elements(^-1) of the Inverse of the T-Matrix
-C**********************************************************************
+ccc      CALL INVTRI (A, B, C, W, ND)
+
+
       DO L=1, ND
          A(L) = A(L)/CLMOOPA(L)
          B(L) = B(L)/CLMOOPA(L)
          C(L) = C(L)/CLMOOPA(L)
+C***     ALO Diagonal also need to be 
+         DJDSMOD(L) = DJDSMOD(L) / CLMOOPA(L)
+C***     Secondary diagonals are also divided by the same opacity
+C***     The idea behind this is that this is done line by line to get 
+C***     an approximated lambda operator working on S.
+C***     It is currently not clear if this chain of though is correct,
+C***     but the secondary diagnonals cannot be used in STEAL yet 
+C***     as this will require major updates to LINPOP
+         DJDSMOU(L) = DJDSMOU(L) / CLMOOPA(L)
+         DJDSMOL(L) = DJDSMOL(L) / CLMOOPA(L)
       ENDDO
 
 C***  B is set negativ due to the form of the matrix -A, B, -C
@@ -298,7 +318,7 @@ ccc      DINV(ND) = -B(ND) - A(ND)*D(ND-1)
 C**********************************************************************
 
       DO L=1, ND
-C***    WARNING counter increase if negative J encountered    
+C***    Protocol for warnings for negative results in XJL (=W now)      
         IF (W(L) < 0.) IWARNJMNEG = IWARNJMNEG + 1
 
 C***    Set J to zero, if small or neg. values

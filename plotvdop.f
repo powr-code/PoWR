@@ -1,28 +1,31 @@
       SUBROUTINE PLOTVDOP (RADIUS, TAUROSS, VELO, DD_VDOP, ND, NATOM, 
      >                     BPLOTVDOP, SYMBOL, BMICROTURB, DD_VMIC,
      >                     DD_VDOP_LINE, VDOPPLOT_LINE, MODHEAD, 
-     >                     BIRONLINES)
+     >                     BIRONLINES, NDDIM)
 C******************************************************************************
 C***  Plot of the Dopper-broadening velocity versus v(r) or tauross
 C***  Called from: FORMAL
 C******************************************************************************
       IMPLICIT NONE
 
-      INTEGER, INTENT(IN) :: ND, NATOM
-      REAL, DIMENSION(ND,NATOM) :: DD_VDOP 
+      INTEGER, INTENT(IN) :: ND, NATOM, NDDIM
+      REAL, DIMENSION(NDDIM,NATOM) :: DD_VDOP 
       REAL, DIMENSION(ND) :: RADIUS, DD_VMIC, TAUROSS, VELO
       REAL, DIMENSION(ND) :: X, Y
       CHARACTER*60 HEAD1, HEAD2, STYLE
       CHARACTER*(*) DD_VDOP_LINE, VDOPPLOT_LINE, MODHEAD
       CHARACTER*50 ACTPAR1, ACTPAR2, XAXSTR, YAXSTR
       CHARACTER*2 SYMBOL(NATOM)
-      INTEGER :: KANAL, L, NA, NPAR1, NPAR2
+      INTEGER :: KANAL, L, NA, NPAR1, NPAR2, NDPLOT
       REAL :: XMIN, XMAX, YMIN, YMAX, VCON,
      >        XSCALE, XTICK, XABST,
      >        YSCALE, YTICK, YABST
      
       LOGICAL :: BPLOTVDOP, BMICROTURB, BIRONLINES
- 
+
+C***  IN CASE OF PLOTTING OVER log(RADIUS-1),R(ND) must be skipped
+      NDPLOT = ND
+
 C***  INITIALIZATION
       KANAL=1
       OPEN (KANAL, FILE='PLOT', STATUS='UNKNOWN')
@@ -65,16 +68,17 @@ C*** First data set
       ENDIF
       IF (ACTPAR1 .EQ. '') THEN
         IF ((ACTPAR2 .EQ. '') .OR. (ACTPAR2(:4) .EQ. 'VELO')) THEN
-            DO L=1, ND-1
+            DO L=1, ND
                 X(L) = VELO(L)   
             ENDDO
             XAXSTR = '\CENTER\Wind velocity [km/s]'
         ELSE IF (ACTPAR2(:3) .EQ. 'TAU') THEN
-            DO L=1, ND-1
+            DO L=1, ND
                 X(L) = TAUROSS(L)
             ENDDO
             XAXSTR = '\CENTER\#t#'
         ELSE IF (ACTPAR2(:1) .EQ. 'R') THEN
+            NDPLOT = ND-1
             DO L=1, ND-1
             X(L) = ALOG10(RADIUS(L)-1.) 
             ENDDO
@@ -84,17 +88,18 @@ C*** First data set
             STOP "Fatal error in subroutine PLOTVDOP"
         ENDIF
       ELSE IF (ACTPAR1 .EQ. 'R') THEN
+        NDPLOT = ND-1
         DO L=1, ND-1
         X(L) = ALOG10(RADIUS(L)-1.) 
         ENDDO
         XAXSTR = '\CENTER\log (r/R&T*&M - 1)'
       ELSE IF (ACTPAR1 .EQ. 'VELO') THEN
-        DO L=1, ND-1
+        DO L=1, ND
             X(L) = VELO(L)   
         ENDDO
         XAXSTR = '\CENTER\Wind velocity [km/s]'
       ELSE IF (ACTPAR1 .EQ. 'TAU') THEN
-        DO L=1, ND-1
+        DO L=1, ND
             X(L) = TAUROSS(L)
         ENDDO
         XAXSTR = '\CENTER\#t#'
@@ -102,7 +107,7 @@ C*** First data set
         WRITE(0,*) "VDOP Plot version not known"
         STOP "Fatal error in subroutine PLOTVDOP"
       ENDIF
-      DO L=1, ND-1
+      DO L=1, ND
         Y(L) = DD_VDOP(L,1)
       ENDDO
       YAXSTR = '\CENTER\Doppler broadening velocity VDOP [km/s]'
@@ -128,17 +133,27 @@ C***  VELOCITY RANGE [IN 100 KM/S]: -1. <= V(R) <= VFINAL+1.
       WRITE (KANAL, '(A)') '\FONT=HELVET'
       WRITE (KANAL, '(A)') '\PENDEF=3'
       WRITE (KANAL, '(A)') '\DEFINECOLOR 3 = .0 .5 .0'
+      WRITE (KANAL, '(A)') '\DEFINECOLOR 5 = .5 .5 .0'
 
       
 C*** Legend
       IF (BMICROTURB) THEN
+       WRITE (KANAL, '(A)') '\PEN=3'
        WRITE (KANAL, '(A)') '\COLOR=1'
        WRITE (KANAL, '(A)') "\LINREL XMAX YMAX  1 0 0.5 -1"
        WRITE (KANAL, '(A, A)') "\LUN XMAX YMAX L1.7 M-1 0.3 ", SYMBOL(1)
        DO NA=2, NATOM
          WRITE (KANAL, '(A, I2)') '\COLOR=',NA 
-         WRITE (KANAL, '(A, F10.5)') 
-     >         "\LINREL XMAX YMAX  1 0 0.5", -1.-0.6*(NA-1)
+         IF (NA .GT. 9 .AND. NA .LT. 15) THEN 
+           STYLE = ' SIZE=0.1 SYMBOL='
+           WRITE(STYLE(19:20), '(I2)') NA+11
+         ELSE
+           STYLE = ''
+         ENDIF
+
+         WRITE (KANAL, '(A, F10.5, A)') 
+     >         "\LINREL XMAX YMAX  1 0 0.5", -1.-0.6*(NA-1), STYLE
+
          WRITE (KANAL, '(A, A)') "\NEXTLUN ", SYMBOL(NA)
        ENDDO
       
@@ -160,22 +175,29 @@ C*** Legend
      >        ,YAXSTR
      >        ,XSCALE,0.,0.,XTICK,XABST,.0
      >        ,YSCALE,YMIN,YMAX,YTICK,YABST,.0
-     >        ,X,Y,ND-1, 5)
+     >        ,X,Y,NDPLOT, 5)
       DO NA=2, NATOM
         IF (.NOT. BMICROTURB .AND. .NOT. SYMBOL(NA) .EQ. 'G ') CYCLE
-        DO L=1, ND-1
+        DO L=1, ND
             Y(L) = DD_VDOP(L,NA)
         ENDDO
-        STYLE = 'SYMBOL=5 COLOR='
-        WRITE(STYLE(15:16), '(I2)') NA
-        CALL PLOTCONS (KANAL,X,Y,ND-1, STYLE) 
+        IF (NA .LT. 10) THEN
+           STYLE = 'SYMBOL=5 COLOR='
+           WRITE(STYLE(15:16), '(I2)') NA
+        ELSEIF (NA .LT. 15) THEN
+           STYLE = 'SIZE=0.1 SYMBOL='
+           WRITE(STYLE(16:17), '(I2)') NA+11
+        ELSE
+           STYLE = ''
+        ENDIF
+        CALL PLOTCONS (KANAL,X,Y,NDPLOT, STYLE)
       ENDDO
       IF (BMICROTURB) THEN
-        DO L=1, ND-1
+        DO L=1, ND
             Y(L) = DD_VMIC(L)
         ENDDO
         STYLE = 'SYMBOL=9 COLOR=1 SIZE=0.07'
-        CALL PLOTCONS (KANAL,X,Y,ND-1, STYLE) 
+        CALL PLOTCONS (KANAL,X,Y,NDPLOT, STYLE)
       ENDIF
 
 C***  Set back to initial values (for next blend-range):

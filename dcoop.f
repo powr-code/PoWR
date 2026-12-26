@@ -27,7 +27,7 @@ C***********************************************************************
       DIMENSION SIGMAKI(NF,LASTKON),SIGMAFF(NF,0:MAXION)
 
 C***  Dimension of the core-charge data locally provided here
-      INTEGER, PARAMETER :: MAXATOMDIM = 26
+      INTEGER, PARAMETER :: MAXATOMDIM = 30
       DIMENSION KODATIND(MAXATOMDIM)
  
       LOGICAL :: bBLOCKINVERSION

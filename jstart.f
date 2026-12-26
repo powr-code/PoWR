@@ -1,16 +1,18 @@
-      SUBROUTINE JSTART (NF,XLAMBDA,KEY,ND,R,T,XJC,XJL,ELEVEL, N,EINST,
-     $                   NDIM, INDNUP, INDLOW, LASTIND, R23, TAUROSS, 
-     >                   LTESTART, BLACKEDGE)
+      SUBROUTINE JSTART (NF,XLAMBDA, ND,R,T,XJC,XJL,ELEVEL, N,EINST,
+     $                NDIM, INDNUP, INDLOW, LASTINDALL, LASTIND,
+     >                NAUTO, WSTABIL, R23, TAUROSS, LTESTART, BLACKEDGE, 
+     >                KRUDAUT)
 C******************************************************************************
 C***  START APPROXIMATION OF THE RADIATION FIELD
 C***  XJC: CONTINUUM RADIATION FIELD
 C***  XJL: LINE RADIATION FIELD
 C******************************************************************************
  
-      DIMENSION XLAMBDA(NF), KEY(NF)
+      DIMENSION XLAMBDA(NF)
       DIMENSION R(ND), T(ND), XJC(ND), XJL(ND), TAUROSS(ND)
       DIMENSION ELEVEL(NDIM),EINST(NDIM,NDIM)
-      DIMENSION INDNUP(LASTIND),INDLOW(LASTIND)
+      DIMENSION INDNUP(LASTINDALL),INDLOW(LASTINDALL)
+      DIMENSION WSTABIL(NAUTO), KRUDAUT(NAUTO)
       LOGICAL LTESTART
       DIMENSION XJSP(4), TAUSP(4)
 
@@ -108,11 +110,19 @@ C******************************************************************************
  
 C***  LINE RADIATION FIELD XJL  ***********************************************
 C***  ( DEPTH VEKTOR FOR EACH LINE TRANSITION LABELLED WITH IND )
-      DO 99 IND=1,LASTIND
-      J=INDNUP(IND)
-      I=INDLOW(IND)
-      IF (EINST(I,J) .EQ. -2.) GOTO 99
-      XLAM=1.E8/(ELEVEL(J)-ELEVEL(I))
+      DO 99 IND=1, LASTINDALL
+C***    calc XLAM: Branch for normal lines and for superlevels
+        IF (IND .LE. LASTIND .OR. IND .GT. LASTIND+NAUTO) THEN 
+           J=INDNUP(IND)
+           I=INDLOW(IND)
+           IF (EINST(I,J) .EQ. -2.) CYCLE
+           XLAM=1.E8/(ELEVEL(J)-ELEVEL(I))
+        ELSE
+           INDDR = IND - LASTIND
+           IF (KRUDAUT(INDDR) .EQ. 1) CYCLE
+           XLAM = 1.E8 / WSTABIL(INDDR)
+        ENDIF
+
 C***  THIS VERSION: SAME APPROXIMATION AS FOR CONTINUUM
 C***   BRANCH FOR LTE
       IF (LTESTART) THEN

@@ -1,6 +1,8 @@
-      SUBROUTINE LOAD_FF (ND, NDDIM, MODHEAD, JOBNUM, bFFASSET,
+      SUBROUTINE LOAD_FF (ND, NDDIM, MODHEAD, JOBNUM, bFFASSET, OPL,
      >                    FF_INFO, IFF_DK, IFF_N_MS, IFF_MAX_MS)
-C***  Read stuff for Fine-Integration in SETXJFINE
+C***********************************************************
+C***  Read file FFASSET for Fine-Integration in SETXJFINE
+C***********************************************************
 
       IMPLICIT NONE
      
@@ -15,7 +17,7 @@ C***  Read stuff for Fine-Integration in SETXJFINE
       REAL, DIMENSION(10) :: FF_INFO
       INTEGER(KIND=TINYINT), DIMENSION(IFF_MAX_MS) :: IFF_DK   
 
-      CHARACTER(8) :: CKIND, CNAME
+      CHARACTER(8) :: CKIND, CNAME, OPL
       CHARACTER(100) :: MODHEAD, MODINFO
       
       INTEGER :: IERR, LASTUPD
@@ -25,7 +27,13 @@ C***  Read stuff for Fine-Integration in SETXJFINE
       INTEGER, PARAMETER :: hCPR = 0        !write to wruniqX.cpr (stderr)
       INTEGER, PARAMETER :: hFF = 27        !file handle for FFASSET
      
-      IFF_N_MS = 0.     !means: better read nothing if nothing is found
+      INQUIRE (FILE='FFASSET', EXIST=bFFASSET)
+        IF (.NOT. bFFASSET) THEN
+          WRITE(0,*) '*** WARNING: ALO-LINE=' // OPL // 'requested, but '
+     >     //  'file FFASSET not found - fallback to ALO-LINE=LCORE'
+           OPL = 'LCORE'
+          RETURN
+        ENDIF
      
       CALL OPENEXMS (hFF, IADR16, 2*ND+8, 'FFASSET', 'UNKNOWN', IERR)
 
@@ -38,12 +46,14 @@ C***  Read stuff for Fine-Integration in SETXJFINE
       IF (IERR == -10) THEN
         WRITE(hOUT,*) 'STEAL> FFASSET NOT YET EXISTING'
         bFFASSET = .FALSE.
+        CALL CLOSMS (hFF, IERR)                                               
         RETURN
       ENDIF
 
       IF (MODINFO /= MODHEAD) THEN
          PRINT *, 'STEAL> FFASSET BELONGS TO A DIFFERENT MODEL'
         bFFASSET = .FALSE.
+        CALL CLOSMS (hFF, IERR)                                               
         RETURN
       ENDIF
 
@@ -52,6 +62,7 @@ C***  CHECK JOBNUM OF LAST UPDATE
       IF (LASTUPD >= JOBNUM) THEN
         WRITE(hOUT,*) 'STEAL> FFASSET YOUNGER THAN PRESENT MODEL'
         bFFASSET = .FALSE.
+        CALL CLOSMS (hFF, IERR)                                               
         RETURN
       ENDIF
       
@@ -60,11 +71,10 @@ C***  CHECK JOBNUM OF LAST UPDATE
       IF (IERR == -10) THEN
         WRITE(hOUT,*) 'STEAL> FFASSET META INFORMATION NOT FOUND'
         bFFASSET = .FALSE.
+        CALL CLOSMS (hFF, IERR)                                               
         RETURN
       ENDIF
 
-      bFFASSET = .TRUE.
-      
       CALL LENGTHMS(hFF, IFF_N_MS, 'IFF_DK  ', IERR)
       IF (IFF_N_MS > IFF_MAX_MS) THEN
         WRITE (hCPR,*) 

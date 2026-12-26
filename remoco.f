@@ -129,5 +129,8 @@ C***  THE RECORD EXISTS
          STOP 'ERROR'
       ENDIF
 
+C***  LEVEL DISSOLUTION: selection of elements from the MODEL file
+      CALL LDREADMS (3)
+
       RETURN
       END

@@ -10,6 +10,8 @@ C*******************************************************************
       CHARACTER*256 FILENAME
       CHARACTER*256 PATH_VCSSB
       DIMENSION MAINQN(2)
+C***  TRUE if VCSSB data file already open
+      LOGICAL BOPEN_VCSSB
 
       PARAMETER (MPDIM     = 50)     ! Max. # OF PROFILE POINTS IN vcssb TABLE
       PARAMETER (MTEMPDIM  =  6)     ! Max. # OF TEMP POINTS IN vcssb TABLE
@@ -25,6 +27,7 @@ C*******************************************************************
       ELSE
          FILENAME = PATH_VCSSB(:IDX(PATH_VCSSB)) // '/' // 'VCSSB.DAT'
       ENDIF
+
       KANAL=13
 
       MAINQNLOW = MAINQN(LOW)
@@ -33,17 +36,23 @@ C***  Check if Principle Quantum numbers are known
       IF (MAINQNLOW .LE. 0) GOTO 93
       IF (MAINQNNUP .LE. 0) GOTO 94
 
-      OPEN(KANAL, FILE=FILENAME(:IDX(FILENAME)), 
-     >  STATUS = 'OLD', ERR=99 )
+      INQUIRE (UNIT=KANAL, OPENED=BOPEN_VCSSB)
+
+      IF (BOPEN_VCSSB) THEN
+         REWIND (UNIT=KANAL)
+      ELSE 
+         OPEN (KANAL, FILE=FILENAME(:IDX(FILENAME)), 
+     >        STATUS = 'OLD', ERR=92 )
+      ENDIF
 
 C***  Loop over the lines ***************************************
       DO 
-        READ(KANAL, *, ERR=95, END=98) NL, NU
+        READ(KANAL, *, ERR=95, END=80) NL, NU
         READ(KANAL, *, ERR=95, END=96) MNE, MTEMP, MP
 C***    CHECK DIMENSIONS
-	IF( MP     .GT. MPDIM    .OR.
-     >      MTEMP  .GT. MTEMPDIM .OR.
-     >      MNE    .GT. MNEDIM   ) GOTO 97
+        IF (MP     .GT. MPDIM    .OR.
+     >    MTEMP  .GT. MTEMPDIM .OR.
+     >    MNE    .GT. MNEDIM       ) GOTO 97
 
         READ (KANAL,*,ERR=95) (ALOG_NEL(J), J = 1, MNE),
      >                   ALOG_T0,     ALOG_T_INC,
@@ -61,57 +70,46 @@ cc        write (0,'(A,4I3)') 'NL, LOW, NU, NUP =', NL, LOW, NU, NUP
    1  CONTINUE
 
 C***  Regular exit: line data found
-      GOTO 101
+      RETURN
 
-C***  Error branches *******************************************
-
-   93 WRITE (0,*) '*** WARNING: Stark data table search needs MAINQN ',
-     >   'for ', LEVEL(LOW)
-      WRITE (*,*) '*** WARNING: Stark data table search needs MAINQN ',
-     >   'for ', LEVEL(LOW)
-      LINPRO = 'Q-STARK '
-      GOTO 100
-
-   94 WRITE (0,*) '*** WARNING: Stark data table search needs MAINQN ',
-     >   'for ', LEVEL(NUP)
-      WRITE (*,*) '*** WARNING: Stark data table search needs MAINQN ',
-     >   'for ', LEVEL(NUP)
-      LINPRO = 'Q-STARK '
-      GOTO 100
-
-   95 WRITE (0,*) '*** READ ERROR on file VCSSB.DAT'
-      STOP       ' *** FATAL ERROR IN Subr. STARKHEIIPREP'
-
-   96 WRITE (0,*) '*** ERROR: E-O-F reached prematurely on VCSSB table'
-      STOP       ' *** FATAL ERROR IN Subr. STARKHEIIPREP'
-
-
-   97 WRITE (0,*) '*** ERROR: INSUFFICIENT DIMENSION FOR VCSSB TABLE'
-      STOP       ' *** FATAL ERROR IN Subr. STARKHEIIPREP'
-
-   98 WRITE (0,'(6A)') '*** WARNING: no Stark broadening table found ',
+C***  Regular exit: this line not found in data --> fallback L-STARK
+   80 WRITE (0,'(6A)') '*** WARNING: no Stark broadening table found ',
      >   'for ', LEVEL(LOW), ' - ', LEVEL(NUP),
      >   '  -> using L-STARK approximation instead'
       WRITE (*,*) '*** WARNING: no Stark broadening table found ',
      >   'for ', LEVEL(LOW), ' - ', LEVEL(NUP), 
      >   '  -> using L-STARK approximation instead'
       LINPRO = 'L-STARK '
-      GOTO 100
+      RETURN
 
-   99 WRITE (0,*) '*** ERROR: No Stark data found for He II '
+
+C***  Error STOPS *******************************************
+
+   92 WRITE (0,*) '*** ERROR: No Stark data found for He II '
       WRITE (0,*) '*** Cannot open file: ', FILENAME(:IDX(FILENAME))
       WRITE (0,*) '*** You may want to define a different path by'
       WRITE (0,*) '*** using the FORMAL_CARDS option PATH_VCSSB = ...'
-      WRITE (*,*) '*** ERROR: No Stark data found for He II '
-      WRITE (*,*) '*** Cannot open file: ', FILENAME(:IDX(FILENAME))
-      WRITE (*,*) '*** You may want to define a different path by'
-      WRITE (*,*) '*** using the FORMAL_CARDS option PATH_VCSSB = ...'
-      STOP       ' *** FATAL ERROR IN Subr. STARKHEIIPREP'
+      GOTO 99
 
+   93 WRITE (0,*) '*** ERROR: Stark data table search needs MAINQN ',
+     >   'for ', LEVEL(LOW)
+      GOTO 99
 
-  100 CONTINUE
-  101 CLOSE (KANAL)
+   94 WRITE (0,*) '*** WARNING: Stark data table search needs MAINQN ',
+     >   'for ', LEVEL(NUP)
+      GOTO 99
 
-      RETURN
+   95 WRITE (0,*) '*** READ ERROR on file VCSSB.DAT'
+      GOTO 99
+
+   96 WRITE (0,*) '*** ERROR: E-O-F reached prematurely on VCSSB table'
+      GOTO 99
+
+   97 WRITE (0,*) '*** ERROR: INSUFFICIENT DIMENSION FOR VCSSB TABLE'
+      GOTO 99
+
+   
+   99 STOP       ' *** FATAL ERROR IN Subr. STARKHEIIPREP'
+
       END
   

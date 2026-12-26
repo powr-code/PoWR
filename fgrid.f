@@ -9,8 +9,17 @@ C***  GENERATION OF THE FREQUENCY GRID AND INTEGRATION WEIGHTS
 C***  INCLUDING PREDEFINED FREQUENCY POINTS (FROM TAPE6)
 C***  AND THE CONTINUUM FREQUENCY POINTS (NO LINE FREQUENCY POINTS)
 C***  XLAMBDA = CORRESPONDING WAVELENGTH POINTS IN ANGSTROEMS
+C***  LEVEL DISSOLUTION (CARDS option DISSOLVED-LEVELS): additional points on
+C***  the red side of the edges (pseudo-continua) of the elements selected
+C***  for level dissolution (default: H and He)
 C***********************************************************************
  
+C***  LEVEL DISSOLUTION: BLEVELDISS, XNEFFLD, RYDLD, LDELEM
+      USE COMLEVELDISS
+C***  Functions of the level dissolution (see module COMLEVELDISS)
+      LOGICAL, EXTERNAL :: LDELEM
+      REAL, EXTERNAL :: XNEFFLD
+
       COMMON/VELPAR/ VFINAL,VMIN,BETA,VPAR1,VPAR2,RCON,HSCALE
 
       REAL, DIMENSION(NDIM,NDIM) :: EINST
@@ -26,6 +35,8 @@ C***********************************************************************
       CHARACTER(8) :: NAME, NEDGE, CKEY
       CHARACTER(8), DIMENSION(NFDIM) :: KEY
       CHARACTER(100) :: CFORMAT, MODOLD
+C***  LEVEL DISSOLUTION: EFFECTIVE QUANTUM NUMBERS OF ADDITIONAL POINTS
+      REAL, DIMENSION(4) :: XNSTARGRID = (/ 40., 20., 12., 8. /)
  
 C***  Constants
       REAL, PARAMETER :: STEBOL = 1.8046E-5     !STEFAN-BOLTZMANN CONSTANT / PI  (ERG/CM**2/S/STERAD/KELVIN**4)
@@ -128,6 +139,31 @@ C***  at minus and plus 0.3*VDOP
         ENDIF
         IF (K.GT.0) CALL SEQUINE (NFDIM,NF-1,KEY,K,NEDGE)
       ENDDO
+
+C***  LEVEL DISSOLUTION: ADDITIONAL POINTS ON THE RED SIDE OF THE EDGES
+C***  OF THE SELECTED ELEMENTS (default: H and He), where the pseudo-continua of the dissolved
+C***  upper states are located. The points correspond to the effective
+C***  quantum numbers N* = 40, 20, 12, 8 of the state reached by the 
+C***  photon (only beyond the first line of the series, N* > NLOW+1)
+      IF (BLEVELDISS) THEN
+        DO KON=1,LASTKON
+          J=KONTNUP(KON)
+          I=KONTLOW(KON)
+          IF (.NOT. LDELEM(NOM(I), KODAT, MAXATOM)) CYCLE
+          EDGE=ELEVEL(J)+EION(I)-ELEVEL(I)
+          ZZ=FLOAT(NCHARG(I)+1)
+          XNLOW=XNEFFLD(EDGE,ZZ)
+          DO IN=1, 4
+            XNSTAR = XNSTARGRID(IN)
+            IF (XNSTAR .LE. XNLOW+1.) CYCLE
+            WLENG = 1.E8 / (EDGE - RYDLD*ZZ*ZZ/(XNSTAR*XNSTAR))
+            CALL SEQUIN (NFDIM,NF,XLAMBDA,K,WLENG)
+            WRITE (UNIT=NEDGE, FMT='(A4,A2,I2)') 
+     >        'DISS', SYMBOL(NOM(I)), NCHARG(I)+1
+            IF (K.GT.0) CALL SEQUINE (NFDIM,NF-1,KEY,K,NEDGE)
+          ENDDO
+        ENDDO
+      ENDIF
  
 C***  INSERTION OF K-SHELL-IONISATION EDGES
 

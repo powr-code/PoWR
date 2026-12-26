@@ -17,6 +17,7 @@
      >                              GEDD,       !Eddington Gamma
      >                              RADIUS,     !Radius grid
      >                              RCON,       !Rcon in Rstar
+     >                              VCON,       ! in km/s
      >                              INCRIT,     !Rgrid depth point criterion per depth point
      >                              VELOCRIT,   !Vgrid calculation criterion per depth point
      >                              VTURB,      !Turbulence velocity in km/s
@@ -40,8 +41,9 @@
      >                              AGRAV,
      >                              GAMMARADMEAN,
      >                              QIONMEAN,
-     >                              bFixGEFF
-     >           )
+     >                              bFixGEFF 
+     >                            , bVELOTABLE, FSONICTA_CARDS, FSONICTA )
+
 C*******************************************************************************
 C***  PRINT A SUMMARY OF THE FINAL STELLAR PARAMETERS 
 C***  CALLED FROM STEAL AFTER MODEL IS CONVERGED OR STHLP IS SET
@@ -79,7 +81,12 @@ C*******************************************************************************
      >        LOGMDOTTRANS, LOGDMOM, Rsonic, Vsonic, XMUsonic, Tsonic,
      >        GAMMARAD, LOGLINF, QIONMEAN, GAMMARADMEAN, fdummy, q,
      >        G23LOG, GEFF23LOG, ASTAR, ETA, Rscrit, Vscrit, VTH, VTEST,
-     >        TAUsonic, TAUscrit, VMICND, LOGLINFTEST, LWINDSUB
+     >        TAUsonic, TAUscrit, VMICND, LOGLINFTEST, LWINDSUB, VCON
+
+      LOGICAL bVELOTABLE
+      REAL FSONICTA, FSONICTA_CARDS
+      REAL, EXTERNAL :: WRVEL
+
       CHARACTER(2) :: VCRIT
       CHARACTER(100) :: CTABLINE
 
@@ -176,7 +183,7 @@ C*******************************************************************************
       WRITE(hSUMMARY,'(A,F5.3)') '\VAR LOGL    = ', LOGL     !log L/Lsun
       WRITE(hSUMMARY,'(A,F12.4)') '\VAR RTRANS  = ', RTRANS   !Rtrans in solar radii
       WRITE(hSUMMARY,'(A,F9.3)') '\VAR VFINAL  = ', VFINAL   !v_inf in km/s
-      WRITE(hSUMMARY,'(A,F9.3)') '\VAR VMIN    = ', VMIN     !v_min in km/s
+      WRITE(hSUMMARY,'(A,1PG14.4)') '\VAR VMIN    = ', VMIN     !v_min in km/s
       IF (Lcand > 0) THEN
         WRITE(hSUMMARY,'(A,F9.3)') '\VAR VSONIC  = ', Vsonic   !v_sonic in km/s
         WRITE(hSUMMARY,'(A,F9.3)') '\VAR RSONIC  = ', Rsonic   !Rsonic in Rstar
@@ -189,6 +196,7 @@ C*******************************************************************************
       WRITE(hSUMMARY,'(A,F8.2)') '\VAR RMAX    = ', RADIUS(1)        !in Rstar (als Kontrolle fuer RMAX)
       IF (RCON > 0.) THEN
         WRITE(hSUMMARY,'(A,F10.5)') '\VAR RCON    = ', RCON     !in Rstar
+        WRITE(hSUMMARY,'(A,F10.5,A)') '\VAR VCON    = ', VCON, ' [km/s]'
       ENDIF
       
       ETA = 10**(LOGMDOT) * XMSUNPYR * VFINAL * 1.E5 * CLIGHT 
@@ -294,16 +302,14 @@ C*******************************************************************************
       ENDIF
       WRITE(hSUMMARY,'(A,F6.3)') '\VAR qion    = ', q         !Ionization parameter
 
-
-
       !Chemical composition
       DO NA=1, NATOM
         !calculate mass fraction of current element
         !note: ELEMENT(NA) returns the Name, SYMBOL(NA) just He, C, ...
         XELEM = ABXYZ(NA)*ATMASS(NA) / ATMEAN
-        WRITE(hSUMMARY,'(A8,A2,A5,F7.5)')
+        WRITE(hSUMMARY,'(A8,A2,A5,1PG12.4)')
      >     '\VAR Xn_',ADJUSTL(SYMBOL(NA)), '   = ', ABXYZ(NA)      !by number
-        WRITE(hSUMMARY,'(A8,A2,A5,F7.5)') 
+        WRITE(hSUMMARY,'(A8,A2,A5,1PG12.4)')
      >     '\VAR Xm_',ADJUSTL(SYMBOL(NA)), '   = ', XELEM          !by mass
       ENDDO
 
@@ -380,6 +386,16 @@ C*******************************************************************************
       WRITE(hSUMMARY,'(A,F10.4)') '\VAR TAUMAX  = ', TAUROSS(ND)
       WRITE(hSUMMARY,'(A,F6.3)')  '\VAR WORKRATIO = ', WORKRATIO    !calculated in INITFCORR
       
+C***  VELOTABLE 
+      IF (bVELOTABLE) THEN
+         WRITE(hSUMMARY,'(A)') '\VAR VELOTABLE = TRUE'      
+         WRITE(hSUMMARY,'(A,F6.3)') 
+     >          '\VAR FSONICTA_CARDS = ', FSONICTA_CARDS
+         WRITE(hSUMMARY,'(A,F6.3)') '\VAR FSONICTA = ', FSONICTA
+      ELSE
+         WRITE(hSUMMARY,'(A)') '\VAR VELOTABLE = FALSE'      
+      ENDIF
+
       !Grid index calculation
       Tindex = (log10(TEFF) - 4.35) / 0.05
       Rtindex = (2.1 - log10(RTRANS)) / 0.1

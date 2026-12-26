@@ -34,21 +34,32 @@ C******************************************************************
       LOGICAL STKTA_WSCA       ! Lambda (in A) o
 C***  Note: Both are always true in the used table
 
+C***  TRUE if LEMKE _DAT file already open
+      LOGICAL BOPEN_LEMKE     
+
+      LEMKEFOUND = 0
+      
       IF (PATH_LEMKE_DAT .EQ. 'default') THEN
          FILENAME = '/home/corona/wrh/work/wrdata/LEMKE_HI.DAT'
       ELSE
          FILENAME = 
      >    PATH_LEMKE_DAT(:IDX(PATH_LEMKE_DAT)) // '/' // 'LEMKE_HI.DAT'
       ENDIF
-      KANAL=13
-
 
 C***  Fortran channel
       LUSTK = 80
 
       LOCAL_SPECIES=' '
-      OPEN(UNIT=LUSTK,FILE=FILENAME, FORM='FORMATTED',
+
+      INQUIRE (UNIT=LUSTK, OPENED=BOPEN_LEMKE)
+
+      IF (BOPEN_LEMKE) THEN
+         REWIND(UNIT=LUSTK)
+      ELSE 
+         OPEN(UNIT=LUSTK,FILE=FILENAME, FORM='FORMATTED',
      &               STATUS='OLD',ACTION='READ',ERR=99)
+      ENDIF
+
       DO 
            READ(LUSTK,*,END=90) LOCAL_SPECIES(1:3),
      &               LOW_STRK,NUP_STRK,STKTA_QHALF,STKTA_WSCA
@@ -71,7 +82,6 @@ C***  Check if wanted profile was found, then exit reading
 
       END DO
 
-      CLOSE(UNIT=LUSTK)
       LEMKEFOUND = 1
       RETURN
 

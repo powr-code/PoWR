@@ -3,8 +3,8 @@
      $                 NDIM,N,MAXATOM,LEVEL,NCHARG,WEIGHT,ELEVEL,EION,
      $                 EINST,ALPHA,SEXPO,
      $                 ADDCON1, ADDCON2, ADDCON3, 
-     $                 IGAUNT,SIGMATHK,SEXPOK,EDGEK,K,NF,SIGMAKI,RADIUS,
-     $                 KONTNUP,KONTLOW,LASTKON,XDATA)
+     $                 IGAUNT,SIGMATHK,SEXPOK,EDGEK,K,NF,SIGMAKI, 
+     $                 RADIUS,KONTNUP,KONTLOW,LASTKON,XDATA)
 C***********************************************************************
 C***  NON-LTE CONTINUOUS OPACITY AT GIVEN FREQUENCY FOR ALL DEPTH POINTS
 C***  CALLED FROM VARIOUS PLACES: 
@@ -22,21 +22,27 @@ C***                  STEAL - ENSURETAUMAX - TAUSCAL (2x) - OPAROSS
 C***  SIMILAR SUBROUTINES: CMFCOOP, COOPFRQ, DCOOP
 C***  This version (23-Mar-2007) assumes that KODAT positions
 C***  (i.e. KODATIND) give the atomic number (NCORECHARGE)
+C***  LEVEL DISSOLUTION (Hubeny, Hummer & Lanz 1994) is accounted for
+C***  if BLEVELDISS is set (FORMAL only, see module COMLEVELDISS)
 C***********************************************************************
+
+      USE COMLEVELDISS
+C***  Functions of the level dissolution (see module COMLEVELDISS)
+      LOGICAL, EXTERNAL :: LDELEM
+      REAL, EXTERNAL :: XNEFFLD, OCCPROBP
  
 C***  MAXIMUM ION CHARGE WHICH MAY OCCUR
-      PARAMETER ( MAXION = 27 )
+      PARAMETER ( MAXION = 31 )
 C***  MAXIMUM X-RAY DATA
       PARAMETER ( MAXXDAT = 10)
 C***  Dimension of the core-charge data locally provided here
-      PARAMETER (MAXATOMDIM = 26)
+      PARAMETER (MAXATOMDIM = 30)
 
       DIMENSION XDATA(MAXXDAT)
       DIMENSION NCHARG(N),WEIGHT(N),ELEVEL(N),EION(N)
       DIMENSION NOM(N)
       DIMENSION KODAT(MAXATOM)
-      DIMENSION SIGMATHK(MAXATOM,MAXATOM),SEXPOK(MAXATOM,MAXATOM)
-      DIMENSION EDGEK(MAXATOM,MAXATOM)
+      REAL, DIMENSION(MAXATOM,MAXATOM) :: SIGMATHK, SEXPOK, EDGEK
       DIMENSION EINST(NDIM,NDIM)
       DIMENSION POPNUM(ND,N)
       DIMENSION OPA(ND),ETA(ND),THOMSON(ND)
@@ -47,12 +53,19 @@ C***  Dimension of the core-charge data locally provided here
       DIMENSION SIGMAKI(NF,LASTKON)
       DIMENSION GFF(0:MAXION)
       DIMENSION KODATIND(MAXATOMDIM)
+C***  BOUND-FREE CROSS SECTIONS AT THE EDGES (LEVEL DISSOLUTION ONLY)
+      DIMENSION SIGEDGE(LASTKON)
       CHARACTER*10 LEVEL(N),MAINPRO(ND),MAINLEV(ND)
       LOGICAL XRAYS, KSHELL
+C***  LEVEL DISSOLUTION FOR THE CURRENT CONTINUUM (selected element)
+      LOGICAL BLDKON
+      REAL, DIMENSION(2) :: ENEUTLD
+      
+      REAL, PARAMETER :: EXPMIN = -300.
 
 C***  Output of laser warnings for bound-free transitions
+      INTEGER, SAVE :: NWARN
       DATA NWARN /0/ ! no warning has been issued yet
-      SAVE NWARN
 
 C***  C1 = H * C / K    ( CM * KELVIN )
       DATA C1 / 1.4388 /
@@ -60,7 +73,7 @@ C***  C2 = 2 * H * C    ( G * CM**3 / S**2 )
       DATA C2 / 3.9724E-16 /
 C***  SIGMAE = ELCTRON SCATTERING CROSS SECTION  ( CM**2 )
       DATA SIGMAE / 0.6652E-24 /
-C***  C3 = RECIPROCAL STATISTICAL WEIGHT OF FREE ELECTRON
+C***  C3 = RECIPROCAL STATISTICAL WEIGHT OF FREE ELECTRON  ( CM**3 * KELVIN**(3/2) )
       DATA C3 / 2.07E-16 /
 C***  CFF = COEFFICIENT FOR FREE-FREE CROSS SECTION ( ALLEN PAGE 100, CM**5 )
       DATA CFF / 1.370E-23 /
@@ -116,13 +129,23 @@ C***  PARAMETER FOR X-RAY SOURCE, AND SOME PREPARATIONS
          XRAYT = XDATA(2)
          XMINR = XDATA(3)
          DIFFEMEXP = XDATA(4)
-         EXPFACXRAY = EXP(-C1*W/XRAYT)
+         EXPVAL = -C1*W/XRAYT
+         IF (EXPVAL >= EXPMIN) THEN           
+           EXPFACXRAY = EXP(EXPVAL)
+         ELSE 
+           EXPFACXRAY = 0.
+         ENDIF
          PRESIGXRAY = CFF / W3 / SQRT(XRAYT)
          IF (XDATA(5) .NE. 0.) THEN
             XFILL2 = XDATA(5)
             XRAYT2 = XDATA(6)
             XMINR2 = XDATA(7)
-            EXPFACXRAY2 = EXP(-C1*W/XRAYT2)
+            EXPVAL = -C1*W/XRAYT2
+            IF (EXPVAL >= EXPMIN) THEN           
+              EXPFACXRAY2 = EXP(EXPVAL)
+            ELSE 
+              EXPFACXRAY2 = 0.
+            ENDIF
             PRESIGXRAY2 = CFF / W3 / SQRT(XRAYT2)
          ENDIF
 C***    Calculate number of free electrons, assuming full ionization
@@ -133,6 +156,21 @@ C***    Because of number conservation, this can be done for any depth point
          ENDDO
       ENDIF
  
+C***  LEVEL DISSOLUTION: THE BOUND-FREE CROSS SECTIONS ARE EXTRAPOLATED
+C***  BELOW THE EDGES WITH THE HYDROGENIC SLOPE, STARTING FROM THEIR
+C***  THRESHOLD VALUES
+      IF (BLEVELDISS) THEN
+         DO KON=1, LASTKON
+            J=KONTNUP(KON)
+            I=KONTLOW(KON)
+            EDGE=ELEVEL(J)+EION(I)-ELEVEL(I)
+            SIGMATH=EINST(I,J)*1.E-18
+            CALL PHOTOCS (SIGEDGE(KON),SIGMATH,EDGE,EDGE,ALPHA,SEXPO,
+     >                    ADDCON1, ADDCON2, ADDCON3, 
+     >                    IGAUNT,KON)
+         ENDDO
+      ENDIF
+
 C***  LOOP OVER ALL DEPTH POINTS  --------------------------------------
       DO 1 L=1,ND
       NBFLASER = 0
@@ -144,6 +182,14 @@ C***  LOOP OVER ALL DEPTH POINTS  --------------------------------------
       TL=T(L)
       ROOTTL=SQRT(TL)
       T32=TL*ROOTTL
+C***  LEVEL DISSOLUTION: DEPTH-DEPENDENT FACTORS OF THE OCCUPATION 
+C***  PROBABILITIES (ELECTRON DENSITY IN CM**-3)
+C***  (AND DENSITIES OF THE NEUTRAL PERTURBERS, IF SWITCHED ON)
+      IF (BLEVELDISS) THEN
+         CALL OCCPREP (RNE(L)*ENTOT(L), TL, BETAPRE, ACORR, XCORR)
+         CALL LDNEUT (L, ND, N, POPNUM, ENTOT(L), NOM, NCHARG, 
+     >                KODAT, MAXATOM, ENEUTLD)
+      ENDIF
  
 C***  BOUND-FREE  ******************************************************
 C***  I = LOW      J = UP
@@ -151,7 +197,36 @@ C***  I = LOW      J = UP
       J=KONTNUP(KON)
       I=KONTLOW(KON)
       EDGE=ELEVEL(J)+EION(I)-ELEVEL(I)
-      IF (W .LT. EDGE) GOTO 5
+
+C***  LEVEL DISSOLUTION ONLY FOR THE SELECTED ELEMENTS
+      BLDKON = BLEVELDISS
+      IF (BLDKON) BLDKON = LDELEM(NOM(I), KODAT, MAXATOM)
+
+      IF (BLDKON) THEN
+C***     LEVEL DISSOLUTION: EFFECTIVE QUANTUM NUMBER OF THE LOWER LEVEL
+         ZZ = FLOAT(NCHARG(I)+1)
+         XNLOW = XNEFFLD(EDGE, ZZ)
+         IF (W .LT. EDGE) THEN
+C***        BELOW THE EDGE: TRANSITIONS INTO THE DISSOLVED PARTS OF THE 
+C***        UPPER LEVELS OF THE SERIES. N* = EFFECTIVE QUANTUM NUMBER OF 
+C***        THE STATE REACHED BY THE PHOTON (HHL94, Eq. 2.10)
+C***        DISSOLVED FRACTION TIMES W(LOW):  WLOW - W(N*)
+C***        The pseudo-continuum is restricted to frequencies beyond the
+C***        first line of the series (N* > NLOW + 1)
+            XNSTAR = XNEFFLD(EDGE-W, ZZ)
+            IF (XNSTAR .LE. XNLOW + 1.) GOTO 5
+            WLOW = OCCPROBP(XNLOW, ZZ, BETAPRE, ACORR, XCORR, ENEUTLD)
+            FDISS = WLOW - OCCPROBP(XNSTAR, ZZ, BETAPRE, ACORR, XCORR,
+     >                              ENEUTLD)
+            IF (FDISS .LE. 1.E-10) GOTO 5
+            SIGMA = SIGEDGE(KON) * (EDGE/W)**3 * FDISS
+            GOTO 7
+         ENDIF
+C***     ABOVE THE EDGE: OCCUPATION PROBABILITY OF THE LOWER LEVEL
+         WLOW = OCCPROBP(XNLOW, ZZ, BETAPRE, ACORR, XCORR, ENEUTLD)
+      ELSE
+         IF (W .LT. EDGE) GOTO 5
+      ENDIF
  
 C***  CALCULATE SIGMA, THE FREQUENCY-DEPENDENT CROSS SECTION
 C***  IF ( K .GT. 0 ) IT IS ASSUMED THAT THE BOUND-FREE CROSS SECTIONS SIGMA
@@ -164,10 +239,22 @@ C***  HAVE BEEN ALREADY CALCULATED ( ARRAY SIGMAKI )
      >                    ADDCON1, ADDCON2, ADDCON3, 
      >                    IGAUNT,KON)
             ENDIF
+            IF (SIGMA < 0.) THEN
+              WRITE (0,*) 'COOP WARNINING: negative BF cross section!'
+            ENDIF
+C***  LEVEL DISSOLUTION: ONLY THE UNDISSOLVED FRACTION OF LEVEL I
+      IF (BLDKON) SIGMA = SIGMA * WLOW
+    7 CONTINUE
+            
  
 C***  RECIPROCAL STATISTICAL WEIGHT OF FREE ELECTRON
       WE=C3*RNE(L)*ENTOT(L)/T32
-      G=WEIGHT(I)/WEIGHT(J)*WE*EXP(C1*(EDGE-W)/TL)
+      EXPVAL = C1*(EDGE-W)/TL
+      IF (EXPVAL >= EXPMIN) THEN
+        G=WEIGHT(I)/WEIGHT(J)*WE*EXP(EXPVAL)
+      ELSE 
+        G=0.
+      ENDIF
       EMINDU=G*POPNUM(L,J)*SIGMA
 
 C***  Set emissivities zero if both levels are equal (=POPMIN)
@@ -268,7 +355,8 @@ C*                normalization
                ENDIF
                EMINDU = SUM * FDEM
                SUM = SUM - EMINDU
-               OPAL = OPAL + SUM
+C*             In the DEM branch, the opacity NOT incremented
+               IF (DIFFEMEXP .EQ. .0) OPAL = OPAL + SUM
                ETAL = ETAL + EMINDU 
                IF (SUM .GE. OPAMAX) THEN
                   OPAMAX=SUM
@@ -284,7 +372,8 @@ C*                normalization
                SUM = RNEXRAY * ENTOT(L) * POPNUM(L,I) * SIGMAFF *XFILL2
                EMINDU = SUM * EXPFACXRAY2
                SUM = SUM - EMINDU
-               OPAL = OPAL + SUM
+C*             In the DEM branch, the opacity NOT incremented
+               IF (DIFFEMEXP .EQ. .0) OPAL = OPAL + SUM
                ETAL = ETAL + EMINDU 
                IF (SUM .GE. OPAMAX) THEN
                   OPAMAX=SUM
@@ -305,7 +394,12 @@ C***  PRECALCULATE FREE-FREE GAUNT FACTORS FOR THE DIFFERENT ION CHARGES
 
 C***  PRECALCULATE SIGMAFF, LEAVING OUT THE FACTOR NCHARGE*NCHARGE
       PRESIG=CFF/W3/ROOTTL
-      EXPFAC=EXP(-C1*W/TL)
+      EXPVAL = -C1*W/TL
+      IF (EXPVAL >= EXPMIN) THEN
+        EXPFAC=EXP(EXPVAL)
+      ELSE 
+        EXPFAC = 0.
+      ENDIF
       DO 3 I=1,N
       NCHARI=NCHARG(I)
       IF (NCHARI .GT. MAXION) THEN

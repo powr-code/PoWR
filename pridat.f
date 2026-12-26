@@ -6,10 +6,9 @@
      $                   NATOUT,NATOM,ELEMENT,NOM,ABXYZ,ATMASS,
      $                   NAUTO,MAXAUTO,LOWAUTO,WAUTO,EAUTO,AAUTO,
      $                   IONAUTO,
-     $                   INDNUP,INDLOW,LASTIND,IONGRND,
+     $                   INDNUP,INDLOW,LASTIND,LASTINDALL,IONGRND,
      $                   KEYCBF,KONTNUP,KONTLOW,LASTKON,
-     $                   MAXNDR,ELEVDR,NCHARGDR,INDNUPDR, 
-     $                   LEVELDR,NOMDR,IONDR,WEIGHTDR,KRUDAUT) 
+     $                   KRUDAUT, LEVUPAUTO, LEVAUTO, N_WITH_DRLEVELS) 
 C*******************************************************************************
 C***  PRINTOUT OF THE ATOMIC DATA DECODED *************************************
 C***  ADDITIONAL PRINTOUT OF RELATIVE ABUNDANCES (READ FROM INPUT CARDS)
@@ -30,13 +29,11 @@ C*******************************************************************************
       DIMENSION ALTESUM(4,NDIM)
       DIMENSION LOWAUTO(NAUTO),WAUTO(NAUTO),EAUTO(NAUTO)
      $         ,AAUTO(NAUTO),IONAUTO(NAUTO),KRUDAUT(NAUTO)
-      DIMENSION NCHARGDR(MAXNDR),ELEVDR(MAXNDR),NOMDR(MAXNDR)
-      DIMENSION WEIGHTDR(MAXNDR),INDNUPDR(MAXAUTO)
+      CHARACTER*10 LEVUPAUTO(MAXAUTO), LEVAUTO(MAXAUTO)
       CHARACTER*3 KRUDI,DRRUDI
       CHARACTER*4 KEYCBB(LASTIND)
       CHARACTER*10 LEVEL(NDIM), LEVELI, PARION
       CHARACTER*10 ELEMENT(NATOM),NAME
-      CHARACTER*10 IONDR(MAXNDR),LEVELDR(MAXNDR)
       CHARACTER CHF*9, CHCOCO(4)*8
  
 C***  C4 = 1 / (SIGMA-CLASSIC * 8 PI)     (IN ANGSTROEM**2)
@@ -48,11 +45,13 @@ C***  CALCULATION OF THE MEAN ATOMIC WEIGHT "ATMEAN"
       ATMEAN=ATMEAN+ABXYZ(NA)*ATMASS(NA)
    40 CONTINUE
 
-C***  COLLECTING INFORMATIONS ABOUT UPPER DR-LEVELS
-      IF (NAUTO .GT. 0) CALL DRDAT( NDIM, MAXNDR, MAXAUTO, 
-     $            LOWAUTO, EION, LEVEL, NCHARG, NOM, IONGRND,
-     $            NDR, ELEVDR, NCHARGDR, INDNUPDR, LEVELDR,
-     $            NOMDR, IONDR, WEIGHTDR) 
+C***  Define and append the autoionization levels
+ccc   Now already in DATOM!
+ccc      IF (NAUTO .GT. 0) 
+ccc     >    CALL APPEND_AUTOLEVELS (N, N_WITH_DRLEVELS, NDIM, MAXIND, 
+ccc     >            MAXAUTO, NAUTO, LOWAUTO, IONAUTO, EAUTO, ELEVEL,
+ccc     $            LEVEL, EION, WEIGHT, INDLOW, INDNUP, LASTIND,
+ccc     >            LEVUPAUTO, LEVAUTO, WAUTO, NCHARG, IONGRND, NOM)
 
       IND=0
       PRINT 9
@@ -98,11 +97,13 @@ C***  LEVELS -----------------------------------------------------------
 C***  LINE TRANSITIONS  ------------------------------------------------
       PRINT 4
     4 FORMAT (//,10X,'2. LINE TRANSITIONS :',/,10X,20('-'),//,
-     $ '  IND  UP LOW   UP           LOW       WAVELENGTH   A(UP-LOW)',
+     $ '   IND   UP  LOW   UPPER LEV    LOWER LEV WAVELENGTH   A(UP-LOW)',
      $ 2X,'F(LOW-UP)',12X,'COLLISIONAL  TRANSITIONS',/,
-     $ '   (INDICES)    (CONFIGURATION)       (ANGSTROEM) (PER SECOND)'
+     $ '   (INDICES)      (CONFIGURATIONS)       (ANGSTROEM) (PER SECOND)'
      $ ,18X,'(KEYWORD)',10X,'(COEFFICIENTS)',/)
-      DO 1 IND=1,LASTIND
+      DO 1 IND=1,LASTINDALL
+C***    Skip stabilizing lines here
+        IF (IND .GT. LASTIND .AND. IND .LE. LASTIND+NAUTO) CYCLE
       I=INDNUP(IND)
       IF (NOM(I) .NE. NA) GOTO 1
       J=INDLOW(IND)
@@ -123,9 +124,9 @@ C***  SHORTENING OF OUTPUT:  VALUES==0.0 ARE OMITTED
          CHCOCO(ICOCO)='        '
       ENDIF
    17 CONTINUE
-      PRINT 5, IND,I,J,LEVEL(I),LEVEL(J),WLENG,EINST(I,J),CHF,KRUDI,
+      PRINT 6, IND,I,J,LEVEL(I),LEVEL(J),WLENG,EINST(I,J),CHF,KRUDI,
      $         KEYCBB(IND),(CHCOCO(M),M=1,4)
-    5 FORMAT(1X,3I4,3X,A10,3X,A10,F10.2,1PE12.2,2X,A9,3X,A3,5X,A4,
+    6 FORMAT(1X,3I5,3X,A10,3X,A10,F10.2,1PE12.2,2X,A9,3X,A3,5X,A4,
      $       4(2X,A8))
     1 CONTINUE
  
@@ -186,6 +187,8 @@ C***  K-SHELL IONISTION
       ENDDO
  
 C***  DIELECTRONIC RECOMBINATIONS  -------------------------------------
+
+C***  Skip if there is not any DRTRANSIT with current element index NA
       DO 31 I=1,NAUTO
       IF (NOM(LOWAUTO(I)) .EQ. NA) GOTO 32
    31 CONTINUE
@@ -194,37 +197,41 @@ C***  DIELECTRONIC RECOMBINATIONS  -------------------------------------
 
       PRINT 90
    90 FORMAT (//,10X,'4. DR-LEVELS :',/,10X,14('-'),/,
-     $ '  NR      NAME       WEIGHT     ENERGY    CHARGE   PARENT ION'
-     $ ,/,30X,'(KAYSER)',/)
+     $ '  NR      NAME       WEIGHT  ENERGY(REL.)  ENERGY    ', 
+     $ 'CHARGE   PARENT ION', /,30X,'(KAYSER)',/)
 
-      DO 91 J=1,NDR
-      IF (NOMDR(J) .NE. NA) GOTO 91
-      NW=IFIX(WEIGHTDR(J))
-      PRINT 92, J+N,LEVELDR(J),NW,ELEVDR(J),NCHARGDR(J),IONDR(J)
-   92 FORMAT (1X,I3,3X,A10,I10,F11.2,I10,3X,A10)
-   91 CONTINUE
+      DO J=N+1, N_WITH_DRLEVELS
+         IF (NOM(J) .NE. NA) CYCLE
+         NW=IFIX(WEIGHT(J))
+         PRINT 92, J, LEVEL(J), NW, ELEVEL(J)-EION(J), 
+     >       ELEVEL(J), NCHARG(J), LEVEL(IONGRND(J))
+   92    FORMAT (I4,3X,A10,I10,2F11.2,I10,3X,A10)
+      ENDDO
 
       PRINT 33
    33 FORMAT (//,10X,'5. STABILIZING LINE TRANSITIONS',/,
      $ 10X,31('-'),//,
-     $ '  IND  UP LOW INDDR  DR-LEVEL     LOW       WAVELENGTH',
+     $ '   IND   UP  LOW INDDR  DR-LEVEL     LOW       WAVELENGTH',
      $ '   A(UP-LOW)  F(LOW-UP)  RUD',/,
-     $ '   (INDICES)         (CONFIGURATION)       (ANGSTROEM)',
+     $ '   (INDICES)           (CONFIGURATIONS)       (ANGSTROEM)',
      $ ' (PER SECOND)',/)
 
       DO 35 INDDR=1,NAUTO
-      I = INDNUPDR(INDDR)
-      J = LOWAUTO(INDDR)
-      WLENG=1.E8/(ELEVDR(I)-ELEVEL(J))
-      FVALUE = C4 * WLENG * WLENG * AAUTO(INDDR) * 
-     *         WEIGHTDR(I) / WEIGHT(J)
+         IND = LASTIND + INDDR
+         NUP = INDNUP(IND)
+         LOW = INDLOW(IND)
+         XLAM0 = 1.E8 /
+     >              (ELEVEL(NUP)-ELEVEL(LOW))
+cc     >              (EION(LOW) - ELEVEL(LOW) + EAUTO(INDDR))
+      FVALUE = C4 * XLAM0 * XLAM0 * AAUTO(INDDR) * 
+     *         WEIGHT(NUP) / WEIGHT(LOW)
       WRITE (CHF,'(1PG9.3)') FVALUE
       DRRUDI='   '
       IF (KRUDAUT(INDDR) .EQ. 1) DRRUDI=' X '
-      IF (NOM(J) .EQ. NA) PRINT 34, 
-     >        INDDR+LASTIND,I+N,J,INDDR,LEVELDR(I),LEVEL(J),
-     >        WLENG,AAUTO(INDDR),CHF,DRRUDI
-   34 FORMAT(1X,3I4,1X,I4,3X,A10,3X,A10,F10.2,1PE12.2,2X,A9,2X,A3)
+      IF (NOM(LOW) .EQ. NA) PRINT 34, 
+     >        IND, NUP, LOW, INDDR, LEVUPAUTO(INDDR), 
+     >        LEVEL(LOW), XLAM0, AAUTO(INDDR), CHF, DRRUDI
+   34 FORMAT(1X,3I5,1X,I4,3X,A10,3X,A10,F10.2,1PE12.2,2X,A9,2X,A3)
    35 CONTINUE
 
 C***  SUM OF TRANSITIONS TO LTE LEVELS  --------------------------------

@@ -1,18 +1,18 @@
-      SUBROUTINE PRIOPAL(KARTE,XLAM,ND,OPA,OPAL,ETA,ETAL,R,JOBNUM,LSOPA,
+      SUBROUTINE PRIOPAL(INDLAP,XLAM,ND,OPA,OPAL,ETA,ETAL,R,JOBNUM,LSOPA,
      $          MODHEAD)
 C***********************************************************************
 C***  PRINTOUT OF THE LINE OPACITIES ETC.
 C***********************************************************************
 
       DIMENSION OPA(ND),OPAL(ND),ETA(ND),ETAL(ND),R(ND)
-      CHARACTER MODHEAD*100, KARTE*80
+      CHARACTER MODHEAD*100
 C***  WPI = SQRT(PI)
       DATA WPI /1.772454/
       DATA IHELP / 0 /
  
 C***  Print header only once at the beginning
       
-      IF (IHELP .EQ. 0) GOTO 1
+      IF (IHELP .NE. 0) GOTO 1
       IHELP=1
       PRINT 2,MODHEAD,JOBNUM
     2 FORMAT (1H1,1X,  A  , 4X,'AFTER JOB NO.',I3,//,10X,
@@ -21,7 +21,7 @@ C***  Print header only once at the beginning
      $ ' LINE       DEPTH LINE OPACITY LINE/CONT.   TOTAL OPT.DEPTH  ',
      $ 'R (TAU=1)  LINE EMISS.   LINE SOURCE F.    TOTAL SOURCE F.',/,
      $ '            INDEX  (PER RSTAR)               (LINE CENTER)   ',
-     $ '                          TRAD/KELVIN       TRAD/KELVIN   ',/)
+     $ '                          TRAD/KELVIN       TRAD/KELVIN   ')
 
     1 PRINT 3
     3 FORMAT (1H )
@@ -40,15 +40,19 @@ C***  Print header only once at the beginning
       Q=(1.-TAUOLD)/(TAU-TAUOLD)
       RTAU1=(1.-Q)*R(L)+Q*R(L+1)
     7 IF(((L-1)/LSOPA)*LSOPA.NE.(L-1) .AND. L.NE.ND) GOTO 6
-      S=ETALC/OPALC
-      TRADLIN=TRADFUN (XLAM,S)
+      IF (OPALC .GT. .0) THEN
+         S=ETALC/OPALC
+         TRADLIN=TRADFUN (XLAM,S)
+      ELSE
+         TRADLIN=.0
+      ENDIF
       S=ETATOT/OPATOT
       TRADTOT=TRADFUN (XLAM,S)
       IF (L.EQ.ND) GOTO 8
       PRINT 5,      L,OPALC,OPALC/OPA(L),TAUOLD,   ETALC,TRADLIN,TRADTOT
     5 FORMAT ( 10X, I6,1P,3E14.2,    11X,    E14.3,0P,2F16.0)
     6 CONTINUE
-    8 PRINT 9,KARTE,L,OPALC,OPALC/OPA(L),TAU,RTAU1,ETALC,TRADLIN,TRADTOT
-    9 FORMAT (1X,A9,I6,1P,3E14.2,0P,F11.3,1P,E14.3,0P,2F16.0)
+    8 PRINT 9, INDLAP,L,OPALC,OPALC/OPA(L),TAU,RTAU1,ETALC,TRADLIN,TRADTOT
+    9 FORMAT (I8, 2X,I6,1P,3E14.2,0P,F11.3,1P,E14.3,0P,2F16.0)
       RETURN
       END

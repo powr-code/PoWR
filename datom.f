@@ -7,11 +7,12 @@
      $                  SEXPOK,EDGEK,NFIRST,
      $                  NLAST,NAUTO,MAXAUTO,LOWAUTO,WAUTO,EAUTO,AAUTO,
      $                  IONAUTO,KRUDAUT,KONTNUP,KONTLOW,LASTKON,MAXKONT,
-     $                  IONGRND,KODRNUP,KODRLOW,LASTKDR,MAXKODR,KEYCBF,
+     $                  IONGRND, KEYCBF,
      >                  ROUTINE, INDEXMAX, NFEREADMAX, MAXFEIND,
      >                  LASTFE, SIGMAFE, INDRB, INDRF,
      >                  IFENUP, IFELOW, IFRBSTA, IFRBEND, FEDUMMY, 
-     >                  VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL)
+     >                  VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL, 
+     >                  LEVUPAUTO, LEVAUTO, N_WITH_DRLEVELS)
 
 c!!!!!! Folgende parameter wurden entfernt:
 C!!!    CBFC, BOUND, EINSTINT, COCOFE, NCOMAX, NCO
@@ -48,7 +49,7 @@ C*******************************************************************************
       DIMENSION KONTNUP(MAXKONT), KONTLOW(MAXKONT)
       DIMENSION LOWAUTO(MAXAUTO),WAUTO(MAXAUTO),EAUTO(MAXAUTO)
      $         ,AAUTO(MAXAUTO),IONAUTO(MAXAUTO),KRUDAUT(MAXAUTO)
-      DIMENSION KODRLOW(MAXKODR)
+      CHARACTER*10 LEVUPAUTO(MAXAUTO), LEVAUTO(MAXAUTO)
       CHARACTER KARTE*80
       CHARACTER*10 LEVEL(NDIM),LEVUP,LEVLOW, LEVION
       CHARACTER*10 ELEMENT(MAXATOM),NEWELE
@@ -148,12 +149,11 @@ C***  NEW ELEMENT DECODED:
     9 FORMAT (12X,A10,2X,A2,4X,F6.2,3X,F5.0)
 
       CALL FINDCHARGE (ELEMENT(NATOM), NZ)
-      KODAT(NZ) = NATOM      
-
       IF (NZ .EQ. 0) THEN
          WRITE (0,*) 'UNKNOWN ELEMENT DECODED: ', ELEMENT(NATOM)
          GOTO 990
       ENDIF
+      KODAT(NZ) = NATOM      
 
 C***  "GENERIC" MODEL ATOM OF IRON GROUP ELEMENTS DECODED
       IF  (NZ .EQ. 26) THEN
@@ -163,9 +163,13 @@ C***    DECODE INPUT CARD AGAIN
          READ (KARTE,109) ELEMENT(NATOM),SYMBOL(NATOM),IONLOW,IONTOP
 C***    COMPLETE IRON-DATA IS READ IN FROM MASS STORAGE FILE 'FEDAT'
          NFIRSTFE = N + 1
+
+C***     Iron line indices are arranged *behind* the DRTRANSITs
+         LASTINDAUTO = LASTIND + NAUTO
+
          CALL FEDAT (ROUTINE, INDEXMAX, NFEREADMAX, IONLOW, IONTOP,
      &               MAXATOM, NDIM, MAXIND, MAXKONT,
-     &               NATOM, N, LASTFE, LASTKON, LASTIND, MAXFEIND,
+     &               NATOM, N, LASTFE, LASTKON, LASTINDAUTO, MAXFEIND,
      &               EINST, SIGMAFE, INDRB, INDRF, IFENUP, 
      &               IFELOW, INDNUP, INDLOW, KONTNUP, KONTLOW,
      &               LEVEL, ELEMENT, SYMBOL, ATMASS, STAGE,
@@ -437,17 +441,25 @@ c   54 FORMAT (A8)
 c      GOTO 1
 
 C***  AUTOIONIZATION AND DIELECTRONIC RECOMBINATION  -------------------
+C***  DRTRANSIT line encountered
    60 NAUTO=NAUTO+1
       IF (NAUTO .GT. MAXAUTO) THEN
-         CALL REMARK ('NAUTO .GT. MAXAUTO')
-         STOP 'MAXAUTO'
+         WRITE (0,*) '*** NAUTO .GT. MAXAUTO'
+         GOTO 990
+      ENDIF
+C***  Iron line indices are arranged at the end of the range.
+C***  Therefore, no DRTRANSIT lines may occur after the GENERIC element
+      IF (LASTFE .GT. 0) THEN
+         WRITE (0,*) '*** DRTRANSIT line found behind GENERIC element'
+         GOTO 990
       ENDIF
       READ (KARTE,61,ERR=986) 
      >     LEVLOW,LEVUP,NW,EAUTO(NAUTO),AAUTO(NAUTO),LEVION,DRRUDI
    61 FORMAT(10X,A10,2X,A10,1X,I4,1X,F10.0,1X,G10.0,2X,A10,1X,A3)
+      LEVUPAUTO(NAUTO) = LEVUP
 C***  wrstart may perform some consistency checks
       IF (ROUTINE .EQ. 'WRSTART') THEN
-         IF (NW .EQ. 0) GOTO 987
+         IF (NW .LE. 0) GOTO 987
          IF (KARTE(33:33) .NE. ' ') GOTO 988
          IF (KARTE(38:38) .NE. ' ') GOTO 988
       ENDIF
@@ -455,8 +467,8 @@ C***  wrstart may perform some consistency checks
       LEVSEQ=1
 C***  FIND LOWER INDEX
       DO 64 J=1,N
-      LOW=J
-      IF (LEVEL(J) .EQ. LEVLOW ) GOTO 65
+         LOW=J
+         IF (LEVEL(J) .EQ. LEVLOW ) GOTO 65
    64 CONTINUE
       CALL REMARK ('LOWER LEVEL FOR DIEL. RECOMBINATION NOT FOUND')
       STOP 'DRLOWER'
@@ -488,23 +500,16 @@ C***  FIND INDEX OF PARENT ION
       LOWAUTO(NAUTO)=LOW
 
 C***  RUDIMENTAL DR-TRANSITIONS 
-C***  OLD DATOM-FILES (WITHOUT RUD-COLUMN) CREATES NON-RUDIMENTAL
-C***  DR-TRANSITIONS (KRUDAUT=0), BUT THE TREATMENT IN CMF 
-C***  AND STEAL DEPENDS ON THE CARD "DRLINE: ..."
-C***  NO "DRLINE: ..." CARD CAUSES RUDIMENTAL TREATMENT FOR ALL 
-C***  DR-TRANSITIONS 
-      IF (DRRUDI.NE.'   ') KRUDAUT(NAUTO) = 1
+C***  in the current DRTANSIT data there are no entries in that column 
+C***  in the future, this could be used to override the global 
+C***  setting via the DRLEVELS option in CARDS
+      IF (DRRUDI .NE. '   ') KRUDAUT(NAUTO) = 1
 
       GOTO 1
 
 C***  END OF INPUT DATA REACHED  ---------------------------------------
     3 CLOSE (4)
  
-C***  SOME CHECKS OF THE INPUT DATA ....................................
-      IF(N.EQ.0) THEN
-            CALL REMARK ('NO ENERGY LEVELS RECOGNIZED')
-            STOP '*** ERROR detected in subr. DATOM'
-            ENDIF
 C***  OLD DATOM FILE (CONTAINING ONLY A HELIUM MODEL ATOM) RECOGNIZED
       IF (NATOM .EQ. 0) THEN
          NATOM=1
@@ -513,41 +518,47 @@ C***  OLD DATOM FILE (CONTAINING ONLY A HELIUM MODEL ATOM) RECOGNIZED
          ATMASS(1)=4.
          STAGE(1)=3.
          KODAT(1)=1
-         DO 80 I=1,N
-         NOM(I)=1
-   80    CONTINUE
-         ENDIF
+         DO I=1,N
+            NOM(I)=1
+         ENDDO
+      ENDIF
+
+C***  SOME CHECKS OF THE INPUT DATA (only in WRSTART, else skipped)) 
+      If (ROUTINE .NE. 'WRSTART') GOTO 78
+
+      IF (N .EQ. 0) THEN
+            CALL REMARK ('NO ENERGY LEVELS RECOGNIZED')
+            STOP '*** ERROR detected in subr. DATOM'
+      ENDIF
+
 C***  ALL ELEMENTS ARE CHECKED ONE BY ONE FOR EXISTENCE OF ANY LEVEL
       DO 84 NA=1,NATOM
-      DO 86 I=1,N
-      IF (NOM(I) .EQ. NA) GOTO 84
-   86 CONTINUE
-      CALL REMARK ('ERROR: ELEMENT WITHOUT ANY LEVEL DECODED')
-      STOP '*** ERROR detected in subr. DATOM'
+         DO 86 I=1,N
+            IF (NOM(I) .EQ. NA) GOTO 84
+   86    CONTINUE
+         CALL REMARK ('ERROR: ELEMENT WITHOUT ANY LEVEL DECODED')
+         STOP '*** ERROR detected in subr. DATOM'
    84 CONTINUE
+
 C***  LEVELS ARE CHECKED FOR CORRECT ELEMENT MEMBERSHIP
       DO 85 J=1,N
-      IF (LEVEL(J)(:2) .NE. SYMBOL(NOM(J))) THEN
-       IF (LEVEL(J)(:1) .NE. SYMBOL(NOM(J))(:1) 
-     >     .OR. SYMBOL(NOM(J))(2:2) .NE. ' ') THEN 
-         CALL REMARK ('WRONG ELEMENT MEMBERSHIP OF LEVELS')
-         GOTO 990
+         IF (LEVEL(J)(:2) .NE. SYMBOL(NOM(J))) THEN
+            IF (LEVEL(J)(:1) .NE. SYMBOL(NOM(J))(:1) 
+     >         .OR. SYMBOL(NOM(J))(2:2) .NE. ' ') THEN 
+               CALL REMARK ('WRONG ELEMENT MEMBERSHIP OF LEVELS')
+               GOTO 990
+            ENDIF
          ENDIF
-       ENDIF
    85 CONTINUE
+
 C***  TRANSITIONS ARE CHECKED FOR COMPLETENESS
       DO 7 I=1,N
-      DO 7 J=1,N
-      IF (NOM(I) .NE. NOM(J)) GOTO 7
-ccc the following test should also work for IRON! 
-ccc Anyhow, the IF should be modified as GENERIC is now longer on 
-ccc KODAT(10)    --- wrh 26-Mar-2007 13:41:12 
-ccC***  IRON: OMIT TEST FOR GENERIC ION
-cc      IF (NOM(I) .EQ. KODAT(10)) GOTO 7
-      IF (ELEMENT(NOM(I)) .EQ. 'GENERIC') GOTO 7
-      IF (NCHARG(I) .NE. NCHARG(J)) GOTO 8
-      IF (I.LE.J) GOTO 7
-      IF (EINST(I,J) .LE. -99.  ) THEN
+         DO 7 J=1,N
+            IF (NOM(I) .NE. NOM(J)) GOTO 7
+            IF (ELEMENT(NOM(I)) .EQ. 'GENERIC') GOTO 7
+            IF (NCHARG(I) .NE. NCHARG(J)) GOTO 8
+            IF (I.LE.J) GOTO 7
+            IF (EINST(I,J) .LE. -99.  ) THEN
             CALL REMARK ('LINE TRANSITION MISSING OR f-VALUE IS GREATER
      >-OR-EQUAL TO 99.0')
             WRITE (0,*) 'LEVEL-NO.: ',I,J
@@ -555,22 +566,52 @@ cc      IF (NOM(I) .EQ. KODAT(10)) GOTO 7
      >                  ,' f-VALUE: ', EINST(I,J)
             STOP '*** ERROR detected in subr. DATOM'
             ENDIF
-      GOTO 7
-    8 IF (I.GE.J) GOTO 7
-C***  CHARGES MUST DIFFER BY 1
-      IF (NCHARG(I)+1 .NE. NCHARG(J)) GOTO 7
-C***  THERE MUST BE AT LEAST ONE CONTINUUM TRANSITION FOR EACH LOWER LEVEL
-      DO 77 KON=1, LASTKON
-      IF (KONTLOW(KON) .EQ. I) GOTO 7
-   77 CONTINUE
-      IF (EINST(I,J) .LT. .0 ) THEN
+            GOTO 7
+
+C***     Continuum transition
+    8    IF (I .GE. J) GOTO 7
+C***     CHARGES MUST DIFFER BY 1
+         IF (NCHARG(I)+1 .NE. NCHARG(J)) GOTO 7
+C***     THERE MUST BE AT LEAST ONE CONTINUUM TRANSITION FOR EACH LOWER LEVEL
+         DO 77 KON=1, LASTKON
+            IF (KONTLOW(KON) .EQ. I) GOTO 7
+   77    CONTINUE
+         IF (EINST(I,J) .LT. .0 ) THEN
             CALL REMARK ('CONTINUUM TRANSITION MISSING')
             WRITE (0,'(4A)') 'LOWER LEVEL: ', LEVEL(I), 
      >                     '  UPPER LEVEL: ', LEVEL(J)
             STOP '*** ERROR detected in subr. DATOM'
             ENDIF
     7 CONTINUE
- 
+C***  Checks for completeness finished
+
+C***  Consistency check for DRTRANSIT lines:
+      IF (NAUTO .GT. 0) THEN
+        DO I=1, NAUTO
+         DO J=1, NAUTO
+            IF (LEVUPAUTO(I) .EQ. LEVUPAUTO(J)) THEN
+               IF (WAUTO(I) .NE. WAUTO(J)) THEN
+                  WRITE (0,'(A,2I4)') '*** ERROR in DRTRANSIT data: ' //
+     >                        'different statistical weights for ' //
+     >                        'level ' // LEVUPAUTO(I),  
+     >                        INT(WAUTO(I)), INT(WAUTO(J))  
+                  GOTO 989
+               ENDIF
+               IF (EAUTO(I) .NE. EAUTO(J)) THEN
+                  WRITE (0,'(A,2X,2F10.2)') 
+     >                '*** ERROR in DRTRANSIT data: different energies ' //
+     >                'for level ' // LEVUPAUTO(I),  
+     >                EAUTO(I), EAUTO(J)  
+                  GOTO 989
+               ENDIF
+            ENDIF
+         ENDDO
+        ENDDO
+      ENDIF
+
+   78 CONTINUE
+C***  End of data checks only performed in WRSTART *********************
+
 C***  GENERATE VECTORS NFIRST, NLAST: FIRST AND LAST LEVEL OF EACH ELEMENT
       DO 90 NA=1,NATOM
       IF (NA .EQ. 1) THEN
@@ -598,63 +639,62 @@ C***  LEVEL OF PARENT ION)
       ENDIF
    92 CONTINUE
 
-C***  ASSIGNMENT OF DEFAULT IONIZATION LEVEL (GROUND STATE OF PARENT ION)
-C***  FOR DIELECTRONIC RECOMBINATION TRANSITIONS
-      DO 97 I=1, NAUTO
-      IF (IONAUTO(I) .EQ. 0) IONAUTO(I)=IONGRND(LOWAUTO(I))
-C***  ========
-C***  NOTE:  =
-C***  ========
-C***  THIS VERSION: ASSUMPTION IS THAT ALL DOUBLY EXCITED STATES AUTOIONIZE
-C***                INTO THE GROUND STATE OF THE PARENT ION
-      IF (IONAUTO(I) .NE. IONGRND(LOWAUTO(I))) STOP 'IONAUTO'
-C***  Check that the stabilizing transitions have positive wavelength
-      LOW=LOWAUTO(I)
-C***  WAVENUMBER OF STABILIZING TRANSITION
-      WSTABIL = EION(LOW) - ELEVEL(LOW) + EAUTO(I)
-      IF (WSTABIL .LE. .0) THEN
-        WRITE (0,*)  '*** INCONSISTENCY IN DRTRANSIT DATA (DATOM):'
-        WRITE (0,*)  '*** STABILIZING TRANSITION HAS NEGATIVE WAVELENGTH'
-        WRITE (0,*)  '*** Transition ', LEVEL(LOWAUTO(I)), ' - ', 
-     >               LEVEL(IONAUTO(I))
-        STOP '*** FATAL ERROR DETECTED BY SUBR. DATOM'
-      ENDIF
-
-
-   97 CONTINUE
-
-C***  GENERATION OF VECTOR KODRLOW ONLY
-C***  (NOTE: IN THE PRESENT VERSION VECTOR KODRNUP IS SUBSTITUTED BY THE 
-C***         EXISTING VECTOR IONGRND BECAUSE OF THE ABOVE MENTIONED 
-C***         ASSUMPTION)
-      KDR=0
-      DO 99 LOW=1,N
-      DO 98 J=1,NAUTO
-      IF (LOWAUTO(J) .EQ. LOW) THEN
-         KDR=KDR+1
-         KODRLOW(KDR)=LOW
-         GOTO 99
-      ENDIF
-   98 CONTINUE
-   99 CONTINUE
-      LASTKDR=KDR
-      IF (LASTKDR .GT. MAXKODR) THEN
-         CALL REMARK ('LASTKDR .GT. MAXKODR')
-         STOP 'MAXKODR'
-      ENDIF
-
-C***  NEGATIVE EINSTEIN COEFFICIENTS: INDICATING OSCILLATOR STRENGTHS
-C***  ATTENTION: THIS CALCULATION MUST BE PLACED BEHIND THE COMPUTATION
-C***             OF ALL LEVEL ENERGIES
+C***  Convert f-values into EINSTEIN coeficients A_up,low
+C***  NEGATIVE LINE-CARD ENTRIES INDICATE OSCILLATOR STRENGTHS
       DO 66 IND=1,LASTIND
-      NUP=INDNUP(IND)
-      LOW=INDLOW(IND)
-      AUPLOW=EINST(NUP,LOW)
-      IF (AUPLOW .GE. 0.0) GOTO 66
-      WAVENUM=ELEVEL(NUP)-ELEVEL(LOW)
-      EINST(NUP,LOW)=-0.6669*WAVENUM*WAVENUM*AUPLOW*WEIGHT(LOW)/
+         NUP=INDNUP(IND)
+         LOW=INDLOW(IND)
+         AUPLOW=EINST(NUP,LOW)
+         IF (AUPLOW .GE. 0.0) GOTO 66
+         WAVENUM=ELEVEL(NUP)-ELEVEL(LOW)
+         EINST(NUP,LOW)=-0.6669*WAVENUM*WAVENUM*AUPLOW*WEIGHT(LOW)/
      /               WEIGHT(NUP)
    66 CONTINUE
+
+C****************
+C***  DRTRANSITs 
+C****************
+
+C***  CHECK for max. number of line transitions incl. DRTRANSITS
+      IF (LASTIND+NAUTO+LASTFE > 99999) THEN
+        WRITE (0,*)
+     >     '*** MORE THAN 99999 LINE TRANSITIONS ENCOUNTERED ***'
+        WRITE (0,*) 'This is not compatible with the encoding of the'
+        WRITE (0,'(A)') ' line index in the MODEL file variables'
+     >     // ' XJLnnnnn.'
+        STOP '*** FATAL ERROR IN DATOM'
+      ENDIF
+
+C***  ASSIGNMENT OF DEFAULT IONIZATION LEVEL (GROUND STATE OF PARENT ION)
+C***  FOR DIELECTRONIC RECOMBINATION TRANSITIONS
+C***  NOTE: ASSUMPTION IS THAT ALL DOUBLY EXCITED STATES AUTOIONIZE
+C***        INTO THE GROUND STATE OF THE PARENT ION
+      DO 97 I=1, NAUTO
+         IF (IONAUTO(I) .EQ. 0) IONAUTO(I)=IONGRND(LOWAUTO(I))
+
+C***     Check if auto-ionization leads into an excited level
+         IF (IONAUTO(I) .NE. IONGRND(LOWAUTO(I))) THEN
+            WRITE (0,*)  '*** PROBLEM WITH DRTRANSIT DATA (DATOM):'
+            WRITE (0,*)  '*** Auto-ionization specified to lead into'
+            WRITE (0,*)  '*** an excited level (not ground level)'
+            WRITE (0,*)  '*** In the present form, the code is not ' //
+     >                    'able to handle this'
+            GOTO 986
+         ENDIF
+
+C***     Check that the stabilizing transitions have positive wavelength
+         LOW=LOWAUTO(I)
+C***     WAVENUMBER OF STABILIZING TRANSITION
+         WSTABIL = EION(LOW) - ELEVEL(LOW) + EAUTO(I)
+         IF (WSTABIL .LE. .0) THEN
+           WRITE (0,*)  '*** INCONSISTENCY IN DRTRANSIT DATA (DATOM):'
+           WRITE (0,*)  '*** STABILIZING LINE HAS NEGATIVE WAVELENGTH'
+           WRITE (0,*)  '*** Transition ', LEVEL(LOWAUTO(I)), ' - ', 
+     >               LEVEL(IONAUTO(I))
+           STOP '*** FATAL ERROR DETECTED BY SUBR. DATOM'
+         ENDIF
+   97 CONTINUE
+
 C***  Conversion of oscillator strength f (indicated by neg-sign)
 C***   into Aup-low
 C***   Bug removed (wrong: EAUTO(LOW) ) wrh 10-Apr-2003 18:47:27
@@ -667,14 +707,23 @@ C***   Bug removed (wrong: EAUTO(LOW) ) wrh 10-Apr-2003 18:47:27
       ENDIF
    67 CONTINUE
 
-      IF (LASTIND > 99999) THEN
-        WRITE (0,*)
-     >     '*** MORE THAN 99999 LINE TRANSITIONS ENCOUNTERED ***'
-        WRITE (0,*) 'This is not compatible with the encoding of the'
-        WRITE (0,'(A)') ' line index in the MODEL file variables'
-     >     // ' XJLnnnnn.'
-        STOP 'FATAL ERROR IN DATOM'
-      ENDIF
+C***  The DRTRANSITs are arranged behind the regular line transitions in 
+C***      the vectors INDLOW, INDNUP
+C***      Here, INDNUP is the index of the next-higher ground level
+C***      The upper level names are stored in LEVUPAUTO(NAUTO) 
+      DO IND=1, NAUTO
+        INDLOW(LASTIND+IND) = LOWAUTO(IND)
+        INDNUP(LASTIND+IND) = IONAUTO(IND)
+      ENDDO
+
+C***  Append the auto-ionizing levels to those vectors that specify
+C***    the energy levels (index range N+1 ... N_WITH_DRLEVELS)
+      N_WITH_DRLEVELS = N 
+      IF (NAUTO .GT. 0)
+     >    CALL APPEND_AUTOLEVELS (N, N_WITH_DRLEVELS, NDIM, MAXIND,
+     >            MAXAUTO, NAUTO, LOWAUTO, IONAUTO, EAUTO, ELEVEL,
+     $            LEVEL, EION, WEIGHT, INDLOW, INDNUP, LASTIND,
+     >            LEVUPAUTO, LEVAUTO, WAUTO, NCHARG, IONGRND, NOM)
 
       RETURN
 
@@ -698,11 +747,17 @@ C***  ERROR exits **************************
   986 WRITE (0,*) 'ERROR WHEN DECODING DRTRANSIT CARD'
       GOTO 990
 
-  987 WRITE (0,*) 'stat. weight of 0 read from DRTRANSIT card'
+  987 WRITE (0,*) 'stat. weight < 0 read from DRTRANSIT card'
       GOTO 990
 
   988 WRITE (0,*) 'Non-blank entry falls into column gap'
       GOTO 990
+
+C***  ERROR BRANCH ********************************************
+  989 WRITE (0,'(A,2I4)') '*** You must provide DRTRANSIT data ' //
+     >                    'ion the corrected version (after June 2023)'
+      GOTO 990
+
 
   990 WRITE (0,*) 'The Error was detected when decoding DATOM line:'
       WRITE (0,*) KARTE

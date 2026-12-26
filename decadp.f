@@ -6,7 +6,7 @@ C*****************************************************************
 
       LOGICAL OLDSTART, BDEPART, BTAUR
       CHARACTER KARTE*80, ACTPAR1*20
-      CHARACTER LEVELCARD*80(MAXLEVELCARD)
+      CHARACTER(80), DIMENSION(MAXLEVELCARD) :: LEVELCARD
 
 C***  DEFAULT VALUES: 
       OLDSTART=.FALSE.

@@ -13,14 +13,13 @@ C***  THE NG-EXTRAPOLATION IS CONTROLLED FOR THE INCREASE OF POPNUMBERS
 C***********************************************************************
  
 C***  DEFINE ARRAY DIMENSIONS ******************************************
-      PARAMETER ( MAXATOM =          26 )
-      PARAMETER ( NDIM    =        1560 )
+      PARAMETER ( MAXATOM =          30 )
+      PARAMETER ( NDIM    =        2560 )
       PARAMETER ( NFDIM   = 2*NDIM + 400 )
       PARAMETER ( MAXKONT =     NFDIM/2 )
-      PARAMETER ( MAXKODR =        NDIM )
-      PARAMETER ( MAXIND  =       20000 )
-      PARAMETER ( MAXFEIND  =       1500 )
-      PARAMETER ( NDDIM   =          89 )
+      PARAMETER ( MAXIND  =       45000 )
+      PARAMETER ( MAXFEIND  =     10000 )
+      PARAMETER ( NDDIM   =            110 )
       PARAMETER ( MAXHIST =        4000 )
 C***  NUMBER OF ENTRYS STORED IN THE GAMMA HISTORY
       PARAMETER (MAXGAHIST = 100)
@@ -31,7 +30,7 @@ C***  HANDLING OF DIELECTRONIC RECOMBINATION / AUTOIONIZATION (SUBR. DATOM)
      $                  ,EAUTO(MAXAUTO),AAUTO(MAXAUTO),IONAUTO(MAXAUTO)
      $                  ,KRUDAUT(MAXAUTO)
       COMMON // NCHARG(NDIM),WEIGHT(NDIM),ELEVEL(NDIM),EION(NDIM)
-     $ ,IONGRND(NDIM),KODRNUP(MAXKODR),KODRLOW(MAXKODR)
+     $ ,IONGRND(NDIM)
      $ ,MAINQN(NDIM),EINST(NDIM,NDIM),NOM(NDIM)
      $ ,ALTESUM(4,NDIM),COCO(4,MAXIND)
      $ ,ABXYZ(MAXATOM),KODAT(MAXATOM),ATMASS(MAXATOM),STAGE(MAXATOM)
@@ -47,6 +46,7 @@ C***  HANDLING OF DIELECTRONIC RECOMBINATION / AUTOIONIZATION (SUBR. DATOM)
      $ ,MDUMMY(MAXHIST)
       CHARACTER*8 IGAUNT(MAXKONT), KEYCBF(MAXKONT)
       CHARACTER(MAXHIST*8) :: MODHIST
+      CHARACTER BUFFER40*40, BUFFER32*32
       DIMENSION GAHIST(26,MAXGAHIST)
 C***  PREVENT UNNECESSARY OUTPUT FROM SUBR. PRICORR:
       COMMON / COMNEGI / NEGINTL,INEGMIN,INEGMAX,LNEGMIN,LNEGMAX
@@ -60,6 +60,7 @@ C***  PREVENT UNNECESSARY OUTPUT FROM SUBR. PRICORR:
       CHARACTER*10 ELEMENT(MAXATOM), ARG(5)
       CHARACTER*4 KEYCBB(MAXIND)
       CHARACTER*2 SYMBOL(MAXATOM)
+      CHARACTER*10 LEVUPAUTO(MAXAUTO), LEVAUTO(MAXAUTO)
       LOGICAL NGACC, NOTEMP, NOEXTEMP, NGWEIGHT, BEX4
  
 C***  IRON: COMMON BLOCK FOR IRON-SPECIFIC DATA
@@ -84,7 +85,7 @@ C***  Operating system:
       IF (OPSYS .EQ. 'CRAY' .OR. OPSYS .EQ. 'SGI') THEN
         CALL CLOCK(TIM1)
       ELSE
-        CALL TIME(TIM1)
+ccc not in gfortran         CALL TIME(TIM1)
       ENDIF
 
       CALL       DATOM (NDIM,N,LEVEL,NCHARG , WEIGHT,ELEVEL,EION,MAINQN,
@@ -96,12 +97,13 @@ C***  Operating system:
      $                  SIGMATHK,SEXPOK,EDGEK,NFIRST,
      $                  NLAST,NAUTO,MAXAUTO,LOWAUTO,WAUTO,EAUTO,AAUTO,
      $                  IONAUTO,KRUDAUT,KONTNUP,KONTLOW,LASTKON,MAXKONT,
-     $                  IONGRND,KODRNUP,KODRLOW,LASTKDR,MAXKODR,KEYCBF,
+     $                  IONGRND, KEYCBF,
 C***  IRON: ADDITIONAL PARAMETERS FOR IRON-GROUP LINE BLANKETING
      >            'EXTRAP', INDEXMAX, NFEREADMAX, MAXFEIND,
      >             LASTFE, SIGMAFE, INDRB, INDRF,
      >             IFENUP, IFELOW, IFRBSTA, IFRBEND, FEDUMMY,
-     >             VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL)
+     >             VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL, 
+     >             LEVUPAUTO, LEVAUTO, N_WITH_DRLEVELS)
  
 C***  READING OF THE MODEL FILE  ---------------------------------------
       CALL OPENMS(3, IDUMMY, IDUMMY, 1, IERR)
@@ -205,12 +207,15 @@ C                          ========
             ENDIF
       IF ( KARTE(:9) .EQ. 'PRINT POP' ) THEN
 C                          =========
-            DECODE (80,4,KARTE) XL
-    4       FORMAT (9X,F10.0)
-            LSPOP=IFIX(XL)
-            IF (LSPOP.EQ.0) LSPOP=1
-            GOTO 7
+            IF (NPAR .LT. 3) THEN
+               LSPOP = 1
+            ELSE
+               CALL SARGV (KARTE, 3, ARG(3))
+               READ (ARG(3),'(F10.0)') XL
+               LSPOP=IFIX(XL)
             ENDIF
+            GOTO 7
+      ENDIF
       IF (ARG(1) .EQ. 'EXTRAP' .AND. ARG(2) .EQ. 'NOTEMP') THEN
 C                      ======                     ======
             NOEXTEMP = .TRUE.
@@ -311,8 +316,8 @@ C*   $              BUNLU,  DUNLU, DUNLUR, DUNLU2, BTND, TNDCORR,
      >              .NOT.NOTEMP, 0.,    0.,     0.,   .FALSE.,  0., 
 C*   >              GAHIST, MAXGAHIST, STHLP,
      >              GAHIST, MAXGAHIST, .FALSE., 
-C*   >              IWARN_NEG_XJCAPP, IWARN_NEG_XJLAPP)
-     >              0,                 0              )
+C*   >              IWARN_NEG_XJCAPP, IWARN_NEG_XJLAPP, OPC,OPL)
+     >              0,                 0, '        ', '        ')
 
       IF (NOTEMP) THEN
         GAHIST(26,1) = 0.
@@ -342,7 +347,6 @@ C***  UPDATING THE MODEL HISTORY  --------------------------------------
       IF (CORMAX > 1.E-100) CORMAX=ALOG10(CORMAX)
       IF (BEX4) THEN
         WRITE(UNIT=BUFFER40, FMT=22) JOBNUM, CORMAX
-C        ENCODE (32,22,MODHIST(LAST+1)) JOBNUM,CORMAX
 C***  NOTE : The word Cor. must not be written in capitals in order to 
 C***         distinguish from COR. of the Main Program STEAL
    22   FORMAT ('/',I7,'. EXTRAP4 Cor.=',F8.4)

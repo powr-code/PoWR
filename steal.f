@@ -4,38 +4,40 @@ C*******************************************************************************
 C***  STATISTICAL EQUATIONS WITH APPROXIMATE LAMBDA-OPERATORS
 C*******************************************************************************
 
+C***  If wind velocity field is given as a VELOTABLE:
+      USE COMVELOTABLE
+
       IMPLICIT NONE
 
 C***  SET ARRAY DIMENSION PARAMETERS
 C***  IRON: ADD GENERIC ION TO MAXATOM
-      INTEGER, PARAMETER :: MAXATOM =          26 
+      INTEGER, PARAMETER :: MAXATOM =          30 
 C*** !!! ATTENTION !! USE of COMMON BLOCK in LINPOP !!!
 C*** NDIM and NFDIM are also set in LINPOP 
-      INTEGER, PARAMETER :: NDIM    =        1560 
+      INTEGER, PARAMETER :: NDIM    =        2560 
       INTEGER, PARAMETER :: NFDIM   = 2*NDIM + 400 
-      INTEGER, PARAMETER :: MAXAUTO =        2850 
+      INTEGER, PARAMETER :: MAXAUTO =        3200 
 C*** !!! ATTENTION !! USE of COMMON BLOCK in LINPOP !!!
 C*** MAXIND is also set in LINPOP 
-      INTEGER, PARAMETER :: MAXIND  =       20000 
+      INTEGER, PARAMETER :: MAXIND  =       45000 
       INTEGER, PARAMETER :: MAXINDE = MAXAUTO+MAXIND 
-      INTEGER, PARAMETER :: MAXNDR  =     MAXAUTO 
-      INTEGER, PARAMETER :: NDDIM   =          89 
-      INTEGER, PARAMETER :: NPDIM   =          94 
+      INTEGER, PARAMETER :: NDDIM   =            110
+      INTEGER, PARAMETER :: NPDIM   =     NDDIM + 10
       INTEGER, PARAMETER :: NFLDIM  =          40 
       INTEGER, PARAMETER :: MAXHIST =        4000 
-      INTEGER, PARAMETER :: MAXXDAT =          11 
+      INTEGER, PARAMETER :: MAXXDAT =          10 
 
 C***  To store the Source funktion on the COLI-Fine grid
       INTEGER, PARAMETER :: MAXFINE =      160000 
 
 C***  MAXIMUM ION CHARGE WHICH MAY OCCUR (SEE ALSO SUBR. GAUNTFF)
-      INTEGER, PARAMETER :: MAXION = 27 
+      INTEGER, PARAMETER :: MAXION = 31
 
       INTEGER, PARAMETER :: NDIMP2  = NDIM + 2 
-      INTEGER, PARAMETER :: MAXKONT = NDIM 
+      INTEGER, PARAMETER :: MAXKONT = NFDIM/2 
       INTEGER, PARAMETER :: MAXKODR = NDIM 
 
-      INTEGER, PARAMETER ::MAXLAP = 40
+      INTEGER, PARAMETER ::MAXLAP = 60
 
 C***  NUMBER OF LEVELS WHICH CAN BE PLOTTED BY PLOTPOP
       INTEGER, PARAMETER ::MAXSETS = 25
@@ -48,10 +50,9 @@ C***  NUMBER OF ENTRYS STORED IN THE GAMMA HISTORY
       INTEGER, PARAMETER :: MAXGAHIST = 100
 
 C***  IRON: COMMON BLOCK ARRAY DIMENSIONS
-C***  include "dimblock"
-      INTEGER, PARAMETER :: INDEXMAX = 1E7, NFEREADMAX = 3E5    !std
+      INTEGER, PARAMETER :: INDEXMAX = 1E7, NFEREADMAX = 3E5     !std
 C      INTEGER, PARAMETER :: INDEXMAX = 4E7, NFEREADMAX = 5E5     !vd20
-C      INTEGER, PARAMETER :: INDEXMAX = 1E8, NFEREADMAX = 6E5     !xxl
+C      INTEGER, PARAMETER :: INDEXMAX = 2E8, NFEREADMAX = 6E5     !xxl / hydro
 
 C***  Fine Integration in STEAL - SETXJFINE
       INTEGER, PARAMETER :: IFF_MAX =   80000      !std
@@ -60,16 +61,14 @@ C      INTEGER, PARAMETER :: IFF_MAX =  300000      !xxl
 
       INTEGER, PARAMETER :: TINYINT = SELECTED_INT_KIND(2)
 
-C***  IFF_MAX_MS must be 1/8 * IFF_MAX !!!
-C      INTEGER, PARAMETER :: IFF_MAX_MS =   IFF_MAX / 8 
-
-
 C***  HANDLING OF DIELECTRONIC RECOMBINATION / AUTOIONIZATION (SUBR. DATOM)
       INTEGER, DIMENSION(MAXAUTO) :: LOWAUTO, IONAUTO
-      REAL, DIMENSION(MAXAUTO) :: WAUTO, EAUTO, AAUTO, KRUDAUT
+      REAL, DIMENSION(MAXAUTO) :: WAUTO, EAUTO, AAUTO
+      INTEGER KRUDAUT(MAXAUTO)
       REAL, DIMENSION(NDIM) :: DRRATEN, RDIEL, RAUTO, DRJLW, 
      >                         DRJLWE, DRLJW
-      REAL, DIMENSION(MAXKODR) :: KODRNUP, KODRLOW
+      INTEGER, DIMENSION(MAXKODR) :: KODRNUP, KODRLOW
+      CHARACTER*10 LEVUPAUTO(MAXAUTO), LEVAUTO(MAXAUTO)
 
       REAL, DIMENSION(NPDIM) :: P
       REAL, DIMENSION(NDDIM,NPDIM) :: Z
@@ -94,17 +93,16 @@ C***  HANDLING OF DIELECTRONIC RECOMBINATION / AUTOIONIZATION (SUBR. DATOM)
       LOGICAL, DIMENSION(NDIM, NDIM) :: BCOLLIDONE
       REAL, DIMENSION(4, NDIM) :: ALTESUM
       REAL, DIMENSION(NFLDIM) :: PHI, PWEIGHT
-      REAL, DIMENSION(MAXNDR) :: ELEVDR, WEIGHTDR
-      INTEGER, DIMENSION(MAXNDR) :: NCHARGDR, NOMDR
-      INTEGER, DIMENSION(MAXAUTO) :: INDNUPDR
+
       REAL, DIMENSION(MAXATOM) :: ABXYZ, ATMASS, STAGE
       INTEGER, DIMENSION(MAXATOM) :: KODAT, NFIRST, NLAST, IMAXPOP
       REAL, DIMENSION(MAXATOM,MAXATOM) :: SIGMATHK, SEXPOK, EDGEK
       REAL, DIMENSION(MAXKONT) :: SIGMA1I, ALPHA, SEXPO,
      >                            ADDCON1, ADDCON2, ADDCON3
-      REAL, DIMENSION(NFDIM) :: FWEIGHT, EMFLUX, EMCOLI 
+      REAL, DIMENSION(NFDIM) :: FWEIGHT, EMFLUX, EMCOLI, EMCOLI_LAMBDA 
       REAL, DIMENSION(NDDIM,NFDIM) :: XJC, WCHARM, XJCorg
-      REAL, DIMENSION(NDDIM,MAXINDE) :: XJL
+      REAL, DIMENSION(NDDIM,MAXINDE) :: XJL, XLAMAPPMEAN,
+     >                                  XLAMAPPUMEAN, XLAMAPPLMEAN
       REAL, DIMENSION(NFDIM,NDDIM) :: SCOLD
       REAL, DIMENSION(NFDIM,0:MAXION) :: SIGMAFF
       REAL, DIMENSION(NFDIM,MAXKONT) :: SIGMAKI
@@ -116,7 +114,7 @@ C OLD> DIMENSION SCRATCH(2*NDIMP2), ATEST(NDIMP2,NDIMP2)
       REAL, DIMENSION(NDIMP2) :: BRS, BRSP, BRY, EN, V1, V2, DTEST
       REAL, DIMENSION(NDIMP2,NDIMP2) :: RATCO, DM, AOFF, ATEST, BTEST
       REAL, DIMENSION(MAXPLOTN) :: XPLOT, YPLOT
-      LOGICAL :: BPRIUNLU, BPGAHIST, BAG,
+      LOGICAL :: BPRIUNLU, BPGAHIST, BAG, NOLAP,
      >           BGAMMACFIX, BGAMMALFIX, BGAMMARFIX, BGAMMADFIX,
      >           BPGAHISTE, BSMOOTHTC, BRUDZERO, BNEWTONRESET
 
@@ -125,12 +123,12 @@ C OLD> DIMENSION SCRATCH(2*NDIMP2), ATEST(NDIMP2,NDIMP2)
       REAL, DIMENSION(10) :: AGAMC, AGAMR, AGAML, AGAMD
       REAL, DIMENSION(2) :: TauCorLimits
       LOGICAL, DIMENSION(MAXAUTO) :: DRXJL
-      LOGICAL, DIMENSION(MAXIND) :: LINE
+      LOGICAL, DIMENSION(MAXIND) :: LINE, BDIAG
       LOGICAL :: NOTEMP, TPLOT, TPLTAU, CONVERG, MOREJOBS,
      >           NOEXTRAP, STHLP, NODATOM, OLDSTART, NOCON, COMPO,
-     >           DRNORUD, NOPOP, BAUTO, BAUTO_ABORT, BINBOX,
+     >           NOPOP, BAUTO, BAUTO_ABORT, BINBOX,
      >           BPRICORR, BCOREX, VPLOT, BUNLU, BHTOTERR, BITCONT,
-     >           BGFIN, BRDIVFAILED, BTRACE_POPNUM, bHLPHIST
+     >           BGFIN, BRDIVFAILED, BTRACE_POPNUM, bHLPHIST, GPLOT
       CHARACTER(100) :: MODHEAD
       CHARACTER(255) :: HISTENTRY
       CHARACTER(80) :: COMMAND
@@ -140,7 +138,6 @@ C OLD> DIMENSION SCRATCH(2*NDIMP2), ATEST(NDIMP2,NDIMP2)
       CHARACTER(10), DIMENSION(NDDIM) :: MAINPRO, MAINLEV
       CHARACTER(10), DIMENSION(MAXATOM) :: ELEMENT
       CHARACTER(10), DIMENSION(MAXSETS, NDIM) :: LEVELPL, LEVELPLDEP
-      CHARACTER(10), DIMENSION(MAXNDR) :: IONDR, LEVELDR
       CHARACTER(10) :: PRILEVRA
       CHARACTER(8), DIMENSION(NDDIM) :: INCRIT, VCRIT
       CHARACTER(8), DIMENSION(NFDIM) :: KEY
@@ -152,11 +149,12 @@ C OLD> DIMENSION SCRATCH(2*NDIMP2), ATEST(NDIMP2,NDIMP2)
       CHARACTER(1), DIMENSION(NDDIM) :: CKONVER
       CHARACTER(256) :: TPLOTOPT
       CHARACTER(256), DIMENSION(MAXPLOTOPT) :: PLOTOPT
-      REAL :: RMAX, GEDD, RCSAVE, DENSCON_FIX, CORRLAST
+      REAL :: RMAX, GEDD, RCSAVE, DENSCON_FIX, CORRLAST, XLOGLXLBOL
       CHARACTER(1200) :: UNLUTECLINE
       CHARACTER(120) :: DENSCON_LINE,
      >                 ThinCard, HydroCard, AlphaCard, MacroCard
-      CHARACTER(8) :: OPC, GEFFKEY
+      CHARACTER*80 DRLINES_CARD
+      CHARACTER(8) :: OPC, GEFFKEY, OPL
       LOGICAL :: BFEWING, bTDIFFUS, BPLOCC, BTALTER
       REAL, DIMENSION(MAXIND) :: XLAMBLUE, XLAMRED, DEXFAC
       INTEGER, DIMENSION(MAXLAP,MAXIND) :: IBLENDS
@@ -174,8 +172,9 @@ C***  New CARDS options added by ansander
      >           bSaveTauCont, BOOLdummy, bUpdateMass, bUseTWOPNT,
      >           bLateTau, bModHeadUpdate, bHydroHelp, bRELSCHARMERACC,
      >           bOLDVELO, bTauMaxSafe, bFULLHYDROSTAT, bGAMMARADMEAN,
-     >           bBackupNow, bForceColiPP, bUCPP, bFeTCORR, bNoFeTCORR
-      REAL :: VMIN, RCON, TAUACC, TAUMAX, ReduceTauCorrections
+     >           bBackupNow, bForceColiPP, bUCPP, bFeTCORR, bNoFeTCORR,
+     >           bLAMAPPCOLI, bALOTri
+      REAL :: VMIN, RCON, VCON, TAUACC, TAUMAX, ReduceTauCorrections
       CHARACTER(80), DIMENSION(3) :: RadiusGridParameters           !contains all RADIUS-GRID CARDS (for subr. RGRID)      
 
       REAL :: TEFF, GLOG, GEFFLOG, XMSTAR, GF, RSTAR, VDOP, XMAX,
@@ -183,7 +182,7 @@ C***  New CARDS options added by ansander
      >        EDDIHOUTJMEAN, HTOTOUTMINUS, EPSILON, REDUCE, GEDDreduce,
      >        BRRESET, SMALLPOP, POPMIN, POPRANG, DELTAC, COREX,
      >        XLAM_FINE_START, XLAM_FINE_END, WJCMIN, FQLIMIT,
-     >        WORKRATIO, MG, GAMMAC, Rcritical,
+     >        WORKRATIO, GAMMAC, Rcritical,
      >        DUNLU_LOC, DUNLU_INT, DUNLU_RMAX, DUNLU_TB, TBTAU, TAUINT,
      >        GAMMAR, GAMMAL, GAMMAD, TNDCORR, DFEINDR,
      >        CORMAX, RTCMAX, RELIT, XLOGL, RTRANS, XMDOT, GEDDRAD,
@@ -191,15 +190,15 @@ C***  New CARDS options added by ansander
      >        VPAR1, VPAR2, HSCALE, BETA2, BETA2FRACTION, CLUMP_SEP,
      >        VPAR1_2, VPAR2_2, VFINAL, ATMEAN, OPALINE_SCALE,
      >        GAMMARADMEAN, QIONMEAN, DTDRIN, HTOTND, HNDCORFAC, 
-     >        FLUXEPS, HYSTACC
+     >        FLUXEPS, HYSTACC, XMASSdummy, ALOMIN
 
       REAL, PARAMETER :: AMU = 1.6605E-24   ! Atomic mass unit in gramm
 
       INTEGER :: N, L, LAST, JOBNUM, NCOLIP, IDX, KANAL, NFL, LASTIND,
-     >           I, J, NATOM, NAUTO, LASTKON, LASTKDR, LASTFE, LAINDHI, 
+     >           I, J, NATOM, NAUTO, LASTKON, LASTKDR, KDR, LASTFE,
      >           ND, NP, NF, NF2, IFF_N_MS, LSRAT, JOBMAX, K, KV, LST,
      >           NDDUMMY, IHIST, IFRRA, ITORA, IPRICC, IPRILC, LSEXPO,
-     >           LSTAU, LSPOP, IFLUX, IDAT, NPLOT, NEWWRC, NOLAP, ITBR,
+     >           LSTAU, LSPOP, IFLUX, IDAT, NPLOT, NEWWRC, ITBR,
      >           NATOUT, NUP, LOW, IPRINTZERORATES, NPLOTDEP, NPLOTOPT,
      >           LPLOCC, NSCHAR, KPLOCC, NLINE, IPLOT_XJLAPP, IPLOTOPT,
      >           IPLOT_XJCAPP, LPLOT_XJCAPP, NITER_PLOT_JAPP, INDDR,
@@ -207,8 +206,8 @@ C***  New CARDS options added by ansander
      >           IWARN_NEG_XJCAPP, IWARN_NEG_XJLAPP, ITSUM, IDUMMY, 
      >           NEXTHYDRO, LASTHYDRO, MFORM, iBLOCKINVERSION, iZRType,
      >           LASTBACKUP, LASTTAU, NBACKUP, NTOLD, NKONV_THRESH,
-     >           IHSSTATUS
-
+     >           IHSSTATUS, LASTINDAUTO, LASTINDALL, N_WITH_DRLEVELS, 
+     >           MG, iALOentry
 
 C***  Hydro Stuff
       REAL, DIMENSION(NDDIM-1) :: ATHOM, ACONT
@@ -223,13 +222,15 @@ C***  Unsoeld-Lucy terms for TEMPEQ
      >                           SLNEW, DOPAL, SCOLIND, SCNEIND,
      >                           OPACIND, XRED0, XBLUE0, OPALOLD,
      >                           XLAMZERO
+      LOGICAL, DIMENSION(MAXINDE) :: bUSEALO
       INTEGER, DIMENSION(MAXIND) :: INDNUP, INDLOW, NBLENDS
       REAL, DIMENSION(4,MAXIND) :: COCO
 
 C*** !!! Der folgende COMMON-BLOCK steht auch in LINPOP !!!!!
       COMMON /COMIND/  INDNUP,INDLOW,XRED,XBLUE, SLOLD,
      > DETAL,OPAL,SLNEW,DOPAL,SCOLIND,SCNEIND,OPACIND,
-     > XRED0,XBLUE0,COCO,OPALOLD,XLAMZERO,NBLENDS
+     > XRED0,XBLUE0,COCO,OPALOLD
+ccc  removed from COMIND, wrh  2-Jun-2023: ,XLAMZERO,NBLENDS
 
       REAL, DIMENSION(NFDIM) :: XLAMBDA, XLAMBDA2, XJCAPP, OPAC,
      >                          SCNEW, DOPA, DETA, ETAC, EXPFAC,
@@ -250,7 +251,7 @@ C***  COMMON /COMTEFF/  TRANSFERS THE EFF. TEMPERATURE FOR SUBR. PRIMOD
 
 C***  IRON: COMMON BLOCK FOR IRON-SPECIFIC DATA 
 C*** !!! Der folgende COMMON-BLOCK steht auch in LINPOP !!!!!
-      INTEGER, PARAMETER :: MAXFEIND  =       2500 
+      INTEGER, PARAMETER :: MAXFEIND  =      10000 
       INTEGER, DIMENSION(MAXFEIND) :: INDRB, INDRF, IFRBSTA, IFRBEND,
      >                                IFENUP, IFELOW, INDFEACT
       REAL, DIMENSION(MAXFEIND) :: SIGMAACT, SIGMAINT, FERATLU, 
@@ -285,6 +286,7 @@ C***  Special Variables defined on the COLI-Fine grid
 C***  Plot of Approximate Radiation Fields
       LOGICAL :: BXJLAPPNEW, BXJCAPPNEW, BNEWOPER, 
      >           BPLOTAPP, BXJLAPPCORE
+      LOGICAL DELAYED_XRAY
       REAL, DIMENSION(NDDIM,5) :: XJL_PLOTDATA
       REAL, DIMENSION(NDDIM,4) :: XJC_PLOTDATA_I
 
@@ -341,7 +343,8 @@ C***  File and channel handles (=KANAL)
       INTEGER, PARAMETER :: hOUT = 6        !write to wruniqX.out (stdout)
       INTEGER, PARAMETER :: hCPR = 0        !write to wruniqX.cpr (stderr)
       INTEGER, PARAMETER :: hMODEL = 3      !write to MODEL file
-      INTEGER, PARAMETER :: hHIST = 21      !write to MODHIST file
+      INTEGER, PARAMETER :: hHIST = 22      !write to MODHIST file
+      INTEGER, PARAMETER :: hALO  = 23      !integer handle of the ALO file
 
       INCLUDE 'interfacebib.inc'
 
@@ -374,11 +377,11 @@ C***  Write Link Data (Program Version) tp CPR file
 
       CALL INSTALL
                                  
-      IF (OPSYS .EQ. 'CRAY' .OR. OPSYS .EQ. 'SGI') THEN
-        CALL CLOCK(TIM1)
-      ELSE
-        CALL TIME(TIM1)
-      ENDIF
+c      IF (OPSYS .EQ. 'CRAY' .OR. OPSYS .EQ. 'SGI') THEN
+c        CALL CLOCK(TIM1)
+c      ELSE
+c        CALL TIME(TIM1)
+c      ENDIF
 
       !Put dummy stuff into COMMON block data to ensure storage reservation
       NDDUMMY = NDDIM
@@ -411,7 +414,7 @@ C***  Default: negative DRDRIN indicates that DTDR at inner boundary has not yet
       bForceColiPP = .FALSE.
 
 C***  READING THE ATOMIC DATA FROM FILE DATOM
-      CALL       DATOM (NDIM,N,LEVEL,NCHARG,WEIGHT,ELEVEL,EION,MAINQN,
+      CALL DATOM (NDIM,N,LEVEL,NCHARG,WEIGHT,ELEVEL,EION,MAINQN,
      $                  EINST,ALPHA,SEXPO,
      $                  ADDCON1, ADDCON2, ADDCON3, 
      $                  IGAUNT,COCO,KEYCBB,ALTESUM,
@@ -420,24 +423,26 @@ C***  READING THE ATOMIC DATA FROM FILE DATOM
      $                  SIGMATHK,SEXPOK,EDGEK,NFIRST,
      $                  NLAST,NAUTO,MAXAUTO,LOWAUTO,WAUTO,EAUTO,AAUTO,
      $                  IONAUTO,KRUDAUT,KONTNUP,KONTLOW,LASTKON,MAXKONT,
-     $                  IONGRND,KODRNUP,KODRLOW,LASTKDR,MAXKODR,KEYCBF,
+     $                  IONGRND, KEYCBF,
 C***  IRON: ADDITIONAL PARAMETERS FOR IRON-GROUP LINE BLANKETING
      >                  'STEAL', INDEXMAX, NFEREADMAX, MAXFEIND,
      >                  LASTFE, SIGMAFE, INDRB, INDRF,
      >                  IFENUP, IFELOW, IFRBSTA, IFRBEND, FEDUMMY, 
-     >                  VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL)
+     >                  VDOPFE, DXFE, XLAM0FE, SIGMAINT, BFEMODEL, 
+     >                  LEVUPAUTO, LEVAUTO, N_WITH_DRLEVELS)
  
+      LASTINDAUTO = LASTIND + NAUTO
+      LASTINDALL  = LASTIND + NAUTO + LASTFE
+
 C***  READING OF THE MODEL FILE ----------------------------------------
-C***  IRON: READIN XJF'S
-      LAINDHI = LASTIND + NAUTO
-      CALL   REMOST (ND,NDDIM,NP,NPDIM,P,Z,
+      CALL REMOST (ND,NDDIM,NP,NPDIM,P,Z,
      >               ENTOT,TOLD,NF,NFDIM,XLAMBDA,FWEIGHT,RADIUS,
      >               RSTAR,RCON,VELO,GRADI,VDOP,INCRIT,VCRIT,TOTOUT,
      >               TOTIN,EMFLUX, MAXAUTO,LASTIND,INDNUP,INDLOW,KEY,
      >               RNE,MODHEAD,JOBNUM,XJC,XJL,MODHIST,MAXHIST,LAST,
      >               EINST,NDIM,ABXYZ,NATOM, TEFF, GLOG, GEFFLOG,
      >               bFixGEFF, GEDD, bGEddFix, ENTOTDENS, XMDOT, 
-     >               Rcritical, GEDDRAD, XMSTAR, NAUTO, DRXJL, KRUDAUT, 
+     >               Rcritical, GEDDRAD, XMSTAR, NAUTO, DRXJL, 
      >               MAXXDAT, XDATA, HTOTL, BHTOTERR, HTOTND, DTDRIN,
      >               DENSCON, FILLFAC, 
      >               LASTFE, ARAD, bNoARAD, WFELOW, WFENUP, NCOLIP,
@@ -447,12 +452,11 @@ C***  IRON: READIN XJF'S
      >               OPASMEAN, OPASMEANTC, QFJMEAN, OPAJMEAN, SMEAN,
      >               OPAJMEANTC, OPAPMEAN, QOPAHMEAN,
      >               EDDIHOUTJMEAN, XLAMBDA2, NF2, HTOTOUTMINUS, 
-     >               FF_INFO, IFF_DK, IFF_MAX, IFF_N_MS, 
      >               OPALAMBDAMEAN, TAUROSS, TAUROSScont, VMIN, N, 
      >               POPNUM, SIGMAKI, ATMASS, ACONT, ATHOM, OPALROSS,
      >               RHO, XMU, ALPHAF, NEXTHYDRO, LASTHYDRO, VTURB,
-     >               GRSTATIC, LASTBACKUP, LASTTAU, GEFFKEY, ZERO_RATES)      
-     
+     >               GRSTATIC, LASTBACKUP, LASTTAU, GEFFKEY, ZERO_RATES)
+
       WRITE(hCPR,'(A,I7)') '>>> This is job number ', JOBNUM
       IF (TAUROSScont(ND) < 0.) THEN
         bSaveTauCont = .TRUE.    !save TAUROSScont into MODEL if calculated this time
@@ -461,23 +465,28 @@ C***  IRON: READIN XJF'S
         bHydroHelp = .TRUE.
       ENDIF
 
+C***  Read ALO file (exists only if ALO-LINE = COLI)
+      CALL LOAD_ALO (ND, NDDIM, NDIM, MAXINDE, LASTIND, NAUTO,
+     >                     INDLOW, INDNUP, EINST,
+     >                     XLAMAPPMEAN, XLAMAPPUMEAN, XLAMAPPLMEAN,
+     >                     iALOentry, OPL)
+
 C***  DECODING INPUT DATA ******************************************
       CALL DECSTE (LSRAT, LSPOP, JOBMAX, EPSILON, REDUCE, IHIST,        
      >     IFRRA, ITORA, IPRICC, IPRILC, LSEXPO, LSTAU, IFLUX,          
-     >     IDAT, LEVELPL, MAXSETS, NPLOT, NDIM, NEWWRC, LASTIND, 
+     >     IDAT, LEVELPL, MAXSETS, NPLOT, NDIM, NEWWRC, 
      >     NGAMC,NGAMR,NGAML,NGAMD,AGAMC,AGAMR,AGAML,AGAMD,DELTAC,
-     >     LINE, MAXIND, TPLOT, TPLOTOPT, JOBNUM, NOEXTRAP, MODHIST,
+     >     TPLOT, TPLOTOPT, JOBNUM, NOEXTRAP, MODHIST,
      >     STHLP,NODATOM,NSCHAR,NOLAP,ITBR,ITMAX,OLDSTART,COMPO,
      >     ELEMENT,SYMBOL,NATOM,NATOUT,BRRESET, 
-     >     DRNORUD,NOPOP, BAUTO, BAUTO_ABORT, SMALLPOP, POPMIN, 
+     >     DRLINES_CARD, NOPOP, BAUTO, BAUTO_ABORT, SMALLPOP, POPMIN, 
      >     BINBOX, POPRANG, 
-     >     COREX, BCOREX, VPLOT, BUNLU, UNLUTECLINE, BPRIUNLU,  
+     >     COREX, BCOREX, VPLOT, GPLOT, BUNLU, UNLUTECLINE, BPRIUNLU,  
      >     ND, IPRINTZERORATES, PRILEVRA,
      >     LEVELPLDEP, NPLOTDEP,  
      >     BITCONT, bTDIFFUS, BPGAHIST, AG, BAG, BPGAHISTE, 
      >     PLOTOPT, MAXPLOTOPT, NPLOTOPT, OPC, BTALTER, 
      >     BPLOCC, LPLOCC, KPLOCC, BRUDZERO, 
-     >     NLINE, LINEINDEX, 
      >     BXJLAPPNEW, BXJCAPPNEW, BNEWOPER, IPLOT_XJLAPP, IPLOT_XJCAPP, 
      >     LPLOT_XJCAPP, NITER_PLOT_JAPP, BPLOTAPP, BNEWTONRESET, 
      >     XLAM_FINE_START, XLAM_FINE_END, BTRACE_POPNUM, 
@@ -492,9 +501,70 @@ C***  DECODING INPUT DATA ******************************************
      >     bFULLHYDROSTAT, bGAMMARADMEAN, GEDDreduce, iZRType, iAMT,
      >     CLUMP_SEP, MacroCard, OPALINE_SCALE, NBACKUP, GEFFKEY, bUCPP,
      >     FLUXEPS, HYSTACC, IHSSTATUS, bNoFeTCORR, bUseTWOPNT, 
-     >     bRELSCHARMERACC)
+     >     iALOentry, bLAMAPPCOLI, bALOTri, ALOMIN, OPL,
+     >     bRELSCHARMERACC, DELAYED_XRAY)
 
       bBLOCKINVERSION = (iBLOCKINVERSION /= 0)  !temporary line until full ion split is implemented
+
+C***  The following lines are because the LINE option was removed from
+C***  decste wrh  4-Apr-2023
+      DO IND=1, LASTINDALL
+         LINE(IND) = .TRUE.
+         LINEINDEX(IND) = IND
+      ENDDO
+
+ccc   test output
+c      write (0,*) 'after DECSTE:'
+c      do i= 1, LASTINDALL, 100
+c         write (0,'(2I6,x,A,x,A)') 
+c     >        i, lineindex(i), LEVEL(indlow(i)), LEVEL(indnup(i))
+c      enddo
+
+C***  DRTRANSITs: 
+      IF (NAUTO > 0) THEN 
+C***     define rudimental lines
+         CALL PREP_DRLINES (DRLINES_CARD, NAUTO, KRUDAUT, EAUTO)
+
+C***     GENERATION OF VECTOR KODRLOW 
+C***     NOTE: IN THE PRESENT VERSION, VECTOR KODRNUP IS UNUSED; 
+C***           INSTEAD, VECTOR IONGRND IS USED BECAUSE OF THE 
+C***           ASSUMPTION ASSUPTION THAT AUTO-IONIZATION ALWAYS 
+C***           LEADS INTO THE NEXT-HIGHER GROUND LEVEL       
+         KDR=0
+         DO LOW=1,N
+            DO J=1,NAUTO
+               IF (LOWAUTO(J) .EQ. LOW) THEN
+                  KDR=KDR+1
+                  IF (KDR .GT. MAXKODR) THEN
+                     CALL REMARK ('LASTKDR .GT. MAXKODR')
+                     STOP '*** FATAL ERROR in STEAL: MAXKODR'
+                  ENDIF
+                  KODRLOW(KDR)=LOW
+                  EXIT
+               ENDIF
+            ENDDO
+         ENDDO
+         LASTKDR=KDR
+      ENDIF
+
+C***  Consistency checks for DRLINES: 
+      IF (NAUTO > 0 .AND. JOBNUM > 12) THEN
+         DO INDDR = 1, NAUTO
+C***     1) XJL's must be present for those DRTRANSITs which are
+C***        not rudimental; i.e. REMOST reported DRXJL(INDDR)= .TRUE. 
+            IF (.NOT. DRXJL(INDDR) .AND. KRUDAUT(INDDR) < 1) THEN
+               WRITE (0,*) '*** Radiation Field of ' //
+     >         'non-rudimental DRTRANSIT not found on MODEL File'
+               GOTO 99
+C***     2) XJL's must *not* be present for those DRTRANSITs which are
+C***        rudimental; i.e. REMOST reported DRXJL(INDDR)= .FALSE. 
+            ELSE IF (DRXJL(INDDR) .AND. KRUDAUT(INDDR) .EQ. 1) THEN
+               WRITE (0,*) '*** Radiation Field of ' //
+     >         'rudimental DRTRANSIT is found on MODEL File'
+               GOTO 99
+            ENDIF
+         ENDDO
+      ENDIF
 
 C***  COLI++ after this STEAL job forced by CARDS option     
       IF (bUCPP) THEN
@@ -582,8 +652,10 @@ C***  opacity at the inner boundary is given.
 C***  If this is not the case, i.e. OPARND is not jet calculated, this
 C***  value is approximated by the Rosseland continuum opacity
       IF (OPARND <= 0.) THEN      
+C***    POPNUM is stored packed (ND*N): innermost depth point of level J
+C***    (was: POPNUM((J-1)*N+L,1))  -- wrh + Claude, 9-Dec-2026
         DO J=1,N
-          EN(J)=POPNUM((J-1)*N+L,1)
+          EN(J)=POPNUM(J*ND,1)
         ENDDO
 C***    Calculate OPAROSS (aka continuum opacity) with clump density
         CALL OPAROSS (OPARND, EN, TOLD(ND), RNE(ND), ENTOTDENS(ND),
@@ -607,7 +679,7 @@ C***  The first coli will calculate this gradient if still missing
 C***  UNSOELD-LUCY-PROCEDURE 
       bFeTCORR = .FALSE.
       IF (BUNLU) THEN
-        CALL PREPKUBAT(ND, NF, N, NDIM, XLAMBDA, ENTOTDENS, RNE, 
+         CALL PREPKUBAT(ND, NF, N, NDIM, XLAMBDA, ENTOTDENS, RNE, 
      >                 POPNUM, ELEVEL, NCHARG, XJC, KONTNUP,
      >                 KONTLOW, SIGMAKI, FWEIGHT, WEIGHT, NOM, 
      >                 ABXYZ, NFIRST, NLAST, INDNUP, INDLOW,
@@ -615,9 +687,10 @@ C***  UNSOELD-LUCY-PROCEDURE
      >                 NATOM, EION, EINST, COCO, KEYCBB,
      >                 KEYCBF, IONGRND, ALTESUM, MAXIND,
      >                 SIGMATHK, SEXPOK, EDGEK, MAXATOM,
-     >                 LASTKON, LASTIND, OPALROSS, TOLD, RADIUS,
+     >                 LASTKON, LASTIND, LASTINDAUTO, LASTINDALL, 
+     >                 OPALROSS, TOLD, RADIUS,
      >                 RSTAR, OPALAMBDAMEAN, OPASMEANTC, 
-     >                 DTKUBAT, BCOLLIDONE )
+     >                 DTKUBAT, BCOLLIDONE,MAINQN )
 
         IF (.NOT. bNoFeTCORR) THEN
 C***      Added in Feb 2018 to wrh branch:        
@@ -645,23 +718,6 @@ C***     (old behaviour can be forced via CARDS line "TCORR FERATES OFF")
             TNEW(L) = TOLD(L)
          ENDDO
       ENDIF
-
-      
-      
-      
-      IF (DRNORUD .AND. (JOBNUM .GT. 1)) THEN
-C***  TESTING THE XJL'S FOR DR-TRANSITIONS
-C***  (DRXJL(INDDR)=.TRUE. AS DEFAULT FOR THOSE LINES WHICH ARE 
-C***  SPECIFIED AS RUDIMENTALS IN THE DATOM-FILE)
-         DO 10 INDDR = 1,NAUTO
-            IF (.NOT. DRXJL(INDDR)) THEN
-               WRITE (6,*) 'STEAL> Fatal Error: Radiation Field of ',
-     >         'non-rudimental DR-Line not found in Model-File'
-               STOP 'ERROR IN STEAL'
-            ENDIF
-   10    CONTINUE
-      ENDIF
-      IF (.NOT.DRNORUD) LAINDHI = LASTIND
 
       DO 1 MG=1,10
       IF (NGAMC(MG).LE.JOBNUM) GAMMAC=AGAMC(MG)
@@ -773,11 +829,11 @@ cc     $    GAMMAL.EQ.0. .AND. GAMMAC.EQ.0. .AND. GAMMAD.EQ.0.)) THEN
      $                  KODAT,NFIRST,NLAST,NATOUT,
      $                  NAUTO,MAXAUTO,LOWAUTO,WAUTO,EAUTO,AAUTO,
      $                  RDIEL,RAUTO,IONAUTO,IONGRND,
-     $                  INDNUP,INDLOW,LASTIND,
+     $                  INDNUP, INDLOW, LASTIND, LASTINDALL,
      $                  KONTNUP,KONTLOW,LASTKON,KODRNUP,KODRLOW,LASTKDR,
-     $                  KEYCBF,MAXATOM,SIGMATHK,SEXPOK,EDGEK,LAINDHI,
+     $                  KEYCBF,MAXATOM,SIGMATHK,SEXPOK,EDGEK,LASTINDAUTO,
      $                  KRUDAUT, ZERO_RATES, POPMIN,
-     >                  PRILEVRA, SCRATCH, SCRATCH(NDIM))
+     >                  PRILEVRA, SCRATCH, SCRATCH(NDIM),MAINQN)
 
          write (hCPR,*) '***** this was subroutine POPZERO ***'
          IF (LSRAT .NE. -1) THEN
@@ -799,11 +855,13 @@ C***    RATE EQUATION WITH APPROXIMATE RADIATION TRANSFER (SCHARMER-METHOD)
 C***    IN THIS BRANCH, PRIRAT MAY ONLY SHOW THE NETTO RATES
 C***    CALCULATION OF NEW POPULATION NUMBERS, EL. DENSITY AND DEPARTURE COEFF.
 
+
 C***    PREPARATION OF THE LINE-OVERLAP TREATMENT
 C***    IRON: IRON-LINES ARE OMITTED (-->NBLENDS = 0)
-        CALL OVERLAP (IBLENDS,MAXLAP,LASTIND,XLAMZERO,XLAMRED,XLAMBLUE,
+        CALL OVERLAP (IBLENDS,MAXLAP, LASTIND, LASTINDAUTO,
+     >                XLAMZERO,XLAMRED,XLAMBLUE,
      >                XMAX,EINST,NDIM,ELEVEL,INDNUP,INDLOW,NOLAP,VDOP,
-     >                NBLENDS,LASTFE)
+     >                NBLENDS, KRUDAUT, EAUTO, NAUTO, EION)
      
 C***    Temperature correction at inner boundary if TDIFFUS is set in CARDS
         IF (bTDIFFUS) THEN
@@ -811,15 +869,17 @@ C***    Temperature correction at inner boundary if TDIFFUS is set in CARDS
         ENDIF
 
 C***    SOLUTION OF THE NON-LINEAR SET OF RATE EQUATIONS
-        CALL  LINPOP (TNEW,RNE,ENTOT,ITNE,POPNUM,DEPART,POPLTE,POP1,
+        
+
+        CALL LINPOP (TNEW,RNE,ENTOT,ITNE,POPNUM,DEPART,POPLTE,POP1,
      $   N,ENLTE,WEIGHT,NCHARG,EION,ELEVEL,EN,EINST,LEVEL,
      $   FWEIGHT,XJC,NF,XJL,WCHARM,SCOLD,
-     $   XJLAPP,
+     $   XJLAPP, XLAMAPPMEAN, bUSEALO, ALOMIN, bLAMAPPCOLI,
      $   DM, V1,V2,GAMMAC,GAMMAL,EPSILON,
      $   NOTEMP,DELTAC,GAMMAR,IPRICC,IPRILC,MODHEAD,JOBNUM,IFRRA,ITORA,
      $   RADIUS,RSTAR,OPA,ETA,THOMSON,IWARN,MAINPRO,MAINLEV,
      $   VELO,GRADI, VDOP,NFLDIM,PHI,PWEIGHT,
-     $   LASTIND,LAINDHI,
+     $   LASTIND,LASTINDAUTO, LASTINDALL,
      $   SIGMAKI,
      $   ND,LSRAT,CRATE,RRATE,RATCO,ALPHA,SEXPO, 
      $   ADDCON1, ADDCON2, ADDCON3, 
@@ -845,7 +905,7 @@ C***  IRON
      >   VDOPFE, DXFE, XLAM0FE,
      >   MAXFEACT, BFECHECK, BFEWING,
      >   DFEINDR, SIGMAFE, OPAFE, ETAFE, 
-     >   INDEXMAX, BFEMODEL, BNUEFE, 
+     >   INDEXMAX, BFEMODEL, BNUEFE, BDIAG, 
 C***
      >   NF2, NDDIM, XKMIN, XKMAX, XKMID, XKRED, 
      >   XKRED_CORE, XKBLUE_CORE, 
@@ -854,7 +914,7 @@ C***
      >   IPLOT_XJLAPP, IPLOT_XJCAPP, LPLOT_XJCAPP, NITER_PLOT_JAPP, 
      >   BPLOTAPP, PWEIGHTCL, WS, BRDIVFAILED, BNEWTONRESET, 
      >   IWARN_NEG_XJCAPP, IWARN_NEG_XJLAPP,
-     >   XJLAPPNEW, 
+     >   XJLAPPNEW, OPL, 
      >   XLAM_FINE_START, XLAM_FINE_END, RUDLINE, IMAXPOP, 
 C***  New Fine-spaced WCHARM handling
      >   IFF_MAX, IFF_MAX, FF_INFO, IFF_DK, IFF_WCHARM, WCHARM_FINE, 
@@ -866,7 +926,7 @@ C***  Settings for ZERO_RATES, BROYDEN TWOPOINT, and AUTO_MODIFY
 C***  Fe rate temperature correction
      >   CORRS, DEXFAC, bFeTCORR,
 C***  For constant consistency check     
-     >   NDIM, MAXIND, NFDIM, MAXFEIND)
+     >   NDIM, MAXIND, NFDIM, MAXFEIND,MAINQN)
 
 cc      ENDIF
       !-------------------- End of LINPOP call -------------------------
@@ -904,7 +964,7 @@ C***  PRINTOUT RELATIVE CORRECTIONS
      $                   DUNLU_LOC, DUNLU_INT, DUNLU_RMAX, DUNLU_TB, 
      >                   bTDIFFUS,  TNDCORR, HNDCORFAC, GAHIST, MAXGAHIST, 
      >                   STHLP, IWARN_NEG_XJCAPP, IWARN_NEG_XJLAPP,
-     >                   TBTAU, TAUINT)
+     >                   TBTAU, TAUINT, OPC, OPL)
 
 C*** INHIBIT SMALL OR NEGATIVE POP. NUMBERS (WARNINGS ISSUED!)
       CALL INHIBIT (POPNUM, N, ND, NCHARG, RNE, 
@@ -963,9 +1023,10 @@ C***  Trace POPNUMs: Write POPNUMs to cpr-file
       IF (BTRACE_POPNUM) THEN
         WRITE (hCPR,'(A)')
      >    'TRACE POPNUMS: L, JOBNUM' 
+C***    POPNUM is stored packed (ND*N)  -- wrh + Claude, 9-Dec-2026
         DO L=1, ND
           WRITE (hCPR,'(A,I2,1X,I7,1X,300(E8.2,1X))')
-     >      'Trace Popnums ', L, JOBNUM, (POPNUM(L,I), I=1, N)
+     >      'Trace Popnums ', L, JOBNUM, (POPNUM((I-1)*ND+L,1), I=1, N)
         ENDDO
       ENDIF
 
@@ -983,28 +1044,35 @@ C***  ENTRY FOR OUTPUT-ONLY (STEAL-HELP)
    25 CONTINUE
 
 C***  Printout of Model Parameters
-      ! (old small version, usually called at start only, use PRINTMODELSUMMARY for full model data)
       IF ((STHLP .OR. bSUMMARY) .AND. (.NOT. bNoARAD)) THEN
+        RCON=.0
+        VCON=.0
+        IF ((RCON > RADIUS(ND)) .AND. (RCON <= RADIUS(1))) 
+     >     CALL SPLINPOX(VCON, RCON, VELO, RADIUS, ND)
          CALL PRINTMODELSUMMARY (MODHEAD, ND, TEFF, TNEW, TAUROSS, 
      >                           RSTAR, XLOGL, XMDOT, RTRANS, VELO, 
      >                           VDOP, DENSCON, FILLFAC, GLOG, GEFFLOG,
-     >                           GEDD, RADIUS, RCON, INCRIT, VCRIT,
+     >                           GEDD, RADIUS, RCON, VCON, INCRIT, VCRIT,
      >                           VTURB, bThinWind, bHYDROSOLVE, 
      >                           WORKRATIO, RNE, ENTOT, XMU, XMSTAR, 
      >                           GRADI, NATOM, ABXYZ, ATMASS, ELEMENT,
      >                           SYMBOL, bFULLHYDROSTAT, 
      >                           GEDDRAD, ARAD, APRESS, AGRAV, 
-     >                           GAMMARADMEAN, QIONMEAN, bFixGEFF)
+     >                           GAMMARADMEAN, QIONMEAN, bFixGEFF 
+     >                         , bVELOTABLE, FSONICTA_CARDS, FSONICTA )
       ELSEIF (bNoARAD) THEN
         WRITE (hCPR,'(A)') 'WARNING: *** MODEL SUMMARY NOT POSSIBLE: '
      >   // 'RADIATIVE ACCELERATIONS NOT YET ON MODEL FILE ***'
       ENDIF
 
+C***  PLOT OF THE VELOCITY LAW (if JOBNUM=1 this plot is already from wrstart)
+      IF (VPLOT .AND. JOBNUM > 2) 
+     >    CALL PLOTV (ND,RADIUS,VELO,MODHEAD,JOBNUM)
 
-C***  PLOT OF THE VELOCITY LAW
-      IF (VPLOT) THEN
-        CALL PLOTV (ND,RADIUS,VELO,MODHEAD,JOBNUM)
-      ENDIF
+C***  PLOT OF THE VELOCITY GRADIENT (not if JOBNUM=1, plotted from wrstart)
+      IF (GPLOT .AND. JOBNUM > 2) 
+     >    CALL PLOTGRADI (ND,RADIUS,GRADI,MODHEAD,JOBNUM)
+
 
       !++++++++++ CONVERGED PRINT OPTIONS WERE HERE +++++++
 
@@ -1037,7 +1105,7 @@ C***     ***********
          IF (ACTPAR .EQ. 'JLINE') 
      >   CALL PLOTJLINE (KANAL, MODHEAD, JOBNUM, ND, 
      >     PLOTOPT(IPLOTOPT), MAXPLOTN, XPLOT, YPLOT,
-     >     XJL, LASTIND, INDLOW, INDNUP, ELEVEL, EINST, NDIM)
+     >     XJL, LASTINDALL, INDLOW, INDNUP, ELEVEL, EINST, NDIM)
 
 C***     *********
 C***     *  ACC  *
@@ -1047,7 +1115,7 @@ C***     *********
      >                   ACONT, ATHOM, WORKRATIO, VELO, RADIUS, ND, 
      >                   ATMEAN, RNE, RCON, TNEW, TEFF, RSTAR, XMU,
      >                   XMSTAR, Rcritical, bFULLHYDROSTAT,
-     >                   MODHEAD, JOBNUM, KANAL)
+     >                   MODHEAD, JOBNUM, KANAL, HYSTACC)
          ENDIF
 
 C***     *********************
@@ -1099,7 +1167,7 @@ C***     ************
          IF (ACTPAR == 'SIGMAFE' .AND. JOBNUM >= 11) THEN
            CALL PLOTSIGMAFE(PLOTOPT(IPLOTOPT), MODHEAD, JOBNUM,
      >                      SIGMAFE, INDRB, MAXFEIND, 
-     >                      LASTIND, LASTFE, IFRBSTA, IFRBEND, 
+     >                      LASTINDALL, LASTFE, IFRBSTA, IFRBEND, 
      >                      LEVEL, N, INDNUP, INDLOW,
      >                      INDEXMAX, NFEREADMAX,
      >                      VDOPFE, DXFE, XLAM0FE, .FALSE.)
@@ -1157,7 +1225,8 @@ C     Possible point for new options that were previously only available in wrst
         CALL READMS (hMODEL,TOLD3,ND,   'TOLD3   ', IERR)
         IF (IERR == -10) NTOLD = 2
         CALL READMS (hMODEL,TOLD2,ND,   'TOLD2   ', IERR)
-        CALL READMS (hMODEL,TOLD3,ND,   'TOLD3   ', IERR)
+C***    (TOLD3 was read here a second time, so TOLD2 was never checked)
+C***    -- wrh + Claude, 4-Dec-2026
         IF (IERR == -10) NTOLD = 1
       ENDIF
 
@@ -1190,7 +1259,7 @@ C     Possible point for new options that were previously only available in wrst
      >              IGAUNT,NOM,NF,
      >              XLAMBDA,FWEIGHT,TAUTHOM,
      >              MAXATOM,SIGMATHK,SEXPOK,EDGEK,KODAT,
-     >              KONTNUP,KONTLOW,LASTKON
+     >              KONTNUP,KONTLOW,LASTKON, bVELOTABLE
      >    )
           bSaveTauCont = .TRUE.
           IF (ABS(VMAX - VELO(1)) > 1.) THEN
@@ -1199,6 +1268,10 @@ C     Possible point for new options that were previously only available in wrst
           ENDIF
       ENDIF
 
+      IF (JOBNUM > 1 .AND. NCOLIP >= NEWWRC .AND. XDATA(1) .NE. .0 
+     >    .AND. XDATA(8) < .0)
+     >   CALL ADJUST_LX (XDATA, MAXXDAT, EMCOLI, EMCOLI_LAMBDA, 
+     >                   XLAMBDA, NF, XLOGLXLBOL, .FALSE.)
 
 C***  UPDATING THE MODEL FILE
       CALL WRITMS (hMODEL,POPNUM,ND*N,'POPNUM  ',-1, IDUMMY, IERR)
@@ -1209,6 +1282,9 @@ C***  UPDATING THE MODEL FILE
         CALL WRITMS (hMODEL,SIGMAKI,NF*LASTKON,
      >                                'SIGMAKI ',-1, IDUMMY, IERR)
       ENDIF
+
+      IF (XDATA(8) .GT. -998.) 
+     >   CALL WRITMS (hMODEL, XDATA, MAXXDAT,'XDATA', -1, IDUMMY, IERR)
 
       CALL WRITMS (hMODEL,ENTOT,     ND,  'ENTOT   ', -1, IDUMMY, IERR)
       DO L=1, ND
@@ -1304,7 +1380,7 @@ C      ENDIF
         !update continous radiation field (has been interpolated)
         DO K=1, NF
           KV=1+ND*(K-1)
-          WRITE (UNIT=NAME, FMT='(A3,I5)') 'XJC',K
+          WRITE (UNIT=NAME, FMT='(A3,I4,A1)') 'XJC',K,' '
           CALL WRITMS(hMODEL,XJC(KV,1),ND,NAME,-1, IDUMMY, IERR)
         ENDDO
         !force recalculation of inner boundary opacity
@@ -1360,7 +1436,8 @@ C***  DECIDE UPON THE NEXT JOB
       CALL NEXTJOB (JOBNUM, JOBMAX, MODHIST, LAST, CORMAX, EPSILON,
      >              NEWWRC, MOREJOBS, CONVERG, NOEXTRAP, NOCON, 
      >              BPRICORR, COREX, BCOREX, NCOLIP, BAG, BGFIN, 
-     >              BAUTO_ABORT, FLUXEPS, ND, FLUXERR, IHSSTATUS)
+     >              BAUTO_ABORT, FLUXEPS, ND, FLUXERR, IHSSTATUS, 
+     >              DELAYED_XRAY, XDATA(1))
 
 C***  SECOND ENTRY FOR OUTPUT-ONLY (STEAL-HELP)
   26  CONTINUE
@@ -1418,16 +1495,36 @@ C***  THE FOLLOWING PRINTOUT IS ENFORCED IF A MODEL IS FINALLY CONVERGED:
          XLOGL = -99.
          !Print model parameter summary
          IF (.NOT. bNoARAD) THEN         
+
+         IF ((RCON > RADIUS(ND)) .AND. (RCON <= RADIUS(1))) 
+     >     CALL SPLINPOX(VCON, RCON, VELO, RADIUS, ND)
+
            CALL PRINTMODELSUMMARY (MODHEAD, ND, TEFF, TNEW, TAUROSS, 
      >                           RSTAR, XLOGL, XMDOT, RTRANS, VELO, 
      >                           VDOP, DENSCON, FILLFAC, GLOG, GEFFLOG,
-     >                           GEDD, RADIUS, RCON, INCRIT, VCRIT,
+     >                           GEDD, RADIUS, RCON, VCON, INCRIT, VCRIT,
      >                           VTURB, bThinWind, bHYDROSOLVE, 
      >                           WORKRATIO, RNE, ENTOT, XMU, XMSTAR,
      >                           GRADI, NATOM, ABXYZ, ATMASS, ELEMENT,
      >                           SYMBOL, bFULLHYDROSTAT, 
      >                           GEDDRAD, ARAD, APRESS, AGRAV, 
-     >                           GAMMARADMEAN, QIONMEAN, bFixGEFF)
+     >                           GAMMARADMEAN, QIONMEAN, bFixGEFF
+     >                         , bVELOTABLE, FSONICTA_CARDS, FSONICTA )
+
+            XMASSdummy = .0  ! disables calculation of HSCALE
+            CALL PRINT_VELOINFO (bVELOTABLE, bThinWind, VCON, VTURB,
+     >          FSONICTA, FSONICTA_CARDS, TEFF, XMASSdummy, RMAX, 
+     >          GEFFLOG, RSTAR)
+
+C***        If XRAY input is set, print infos on xrays
+            IF (XDATA(1) .GT. .0) THEN
+C*             The subsequent CALL is to obtain XLOGLXLBOL
+C*             The last parameter sets NO_UPDATE=.TRUE. 
+               CALL ADJUST_LX (XDATA, MAXXDAT, EMCOLI, EMCOLI_LAMBDA, 
+     >                   XLAMBDA, NF, XLOGLXLBOL, .TRUE.)
+               CALL PRINT_XRAYINFO (XDATA, MAXXDAT, XLOGLXLBOL)
+             ENDIF
+
          ELSEIF (bNoARAD) THEN
            WRITE (hCPR,'(A)') 'WARNING: *** MODEL SUMMARY NOT POSSIBLE:'
      >       // ' RADIATIVE ACCELERATIONS NOT YET ON MODEL FILE ***'
@@ -1483,7 +1580,7 @@ C          WRITE (hCPR,*) 'Hier Output GAMMA HISTORY'
 
 C***  PRINTOUT OF EMERGENT CONT. FLUX (IF REQUESTED)
         IF (IFLUX == 1) THEN
-          IF (TOTOUT == 6HUNDEF. ) THEN
+          IF (TOTOUT .EQ. -999. ) THEN
             PRINT 7
     7       FORMAT (//' INVALID PRINT OR PLOT OPTION - ',
      >      'EMERGENT CONT. FLUX NOT YET CALCULATED ',//)
@@ -1502,10 +1599,9 @@ C***  PRINTOUT OF ATOMIC DATA (IF REQUESTED)
      >                  COCO,KEYCBB,ALTESUM,
      >                  NATOUT,NATOM,ELEMENT,NOM,ABXYZ,ATMASS,
      >                  NAUTO,MAXAUTO,LOWAUTO,WAUTO,EAUTO,AAUTO,IONAUTO,
-     >                  INDNUP,INDLOW,LASTIND,IONGRND,
+     >                  INDNUP,INDLOW,LASTIND,LASTINDALL,IONGRND,
      >                  KEYCBF,KONTNUP,KONTLOW,LASTKON,
-     >                  MAXNDR,ELEVDR,NCHARGDR,INDNUPDR, 
-     >                  LEVELDR,NOMDR,IONDR,WEIGHTDR,KRUDAUT) 
+     >                  KRUDAUT, LEVUPAUTO, LEVAUTO, N_WITH_DRLEVELS) 
 
 C***    PRINTOUT OF CHEMICAL COMPOSITION (IF REQUESTED)
         IF (COMPO)
@@ -1543,4 +1639,12 @@ C***  PROGRAM STOP
       CALL STAMP (OPSYS, 'STEAL', TIM1)
 
       STOP 'O.K.'
+
+C***  Error exits:
+   99 WRITE (0,'(A,I8)') 'Line index INDDR =', INDDR
+      WRITE (0,*) '*** Probable reason: ', 
+     >            'DRLINES option was changed within the MODEL run'
+      STOP '*** FATAL ERROR IN STEAL'
+
       END
+

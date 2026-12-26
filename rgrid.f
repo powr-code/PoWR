@@ -43,6 +43,9 @@ C***********************************************************************
 
       REAL, EXTERNAL :: WRVEL                 !own function for velocity field
 
+C***  Minimumm R spacing to ensure stritly monotonic order
+C***  For 64-bit real numbers, this is about 1000 * EPSILON(1.) 
+      REAL, PARAMETER :: DELTA_R_MIN = 1.E-12 
  
 C***  DECODE THE INPUT OPTION CARD WHICH SPECIFIES THE RADIUS GRID
       !RadiusGridParameters contains up to 3 lines from CARDS:
@@ -288,9 +291,16 @@ C***    radius grid.         wrh+lars 17-Dec-1997 14:39:34
         R(L) = 10.**RHELP(L)
       ENDDO
 
+C***  aftermath repair of non-monotonic R grid
+C***  introduced for avoiding crash from extremely unrealistic 
+C***  choice of VMIN   -- wrh 11-Jun-2026
+      DO L=ND-1, 2, -1
+         R(L) = MAX (R(L), R(L+1) + DELTA_R_MIN)
+      ENDDO
+
       RETURN
 
-      !Error message in case of CARDS line decoding fail
+C***  Error message in case of CARDS line decoding fail
    92 WRITE (hCPR,*)
      >   'RGRID: ERROR WHILE DECODING THE FOLLOWING CARDS-LINE:'
       WRITE (hCPR,*) RPAR

@@ -22,6 +22,9 @@ C***  DECODING INPUT CARDS FOR PROGRAM "FORMAL" FROM FTO5 = $IN (DEFAULT)
 C***  THIS ROUTINE IS LEFT WHEN A "LINE" OR "BLEND" OPTION IS FOUND,
 C***  AND ENTERED AGAIN WHEN THE LINE HAS BEEN COMPUTED.
 C***********************************************************************
+
+C***  LEVEL DISSOLUTION SWITCH BLEVELDISS
+      USE COMLEVELDISS
  
       LOGICAL FIN, REDIS, IDENT, BMICROTURB
       LOGICAL BVSINI_AT_RCOROT
@@ -83,7 +86,7 @@ C*** NOTE: 'LINE'-CARDS OR 'BLEND'-BLOCKS ARE FURTHER DECODED IN SUBR. PREFORM
       IF ( KARTE(:4) .EQ. 'LINE' .OR. KARTE(:5) .EQ. 'BLEND') RETURN
 C                          ====                       =====
 
-      IF ( KARTE(:5) .EQ. 'RANGE') THEN
+      IF (ACTPAR .EQ. 'RANGE') THEN
 C                          =====
          IF (NPAR .LT. 3) THEN
             WRITE (0,*) '*** ERROR: RANGE option needs two parameters'
@@ -240,6 +243,19 @@ C                               =====
             CALL SARGC (KARTE, NPAR)
             IF (NPAR .GT. 1) CALL SARGV (KARTE, 2, FUNIT)
                 
+      ELSE IF ( KARTE(:16) .EQ. 'DISSOLVED-LEVELS' ) THEN
+C                                ================
+C***     LEVEL DISSOLUTION (Hubeny, Hummer & Lanz 1994), 
+C***     see module COMLEVELDISS
+            CALL LDDECODE (KARTE)
+
+      ELSE IF ( KARTE(:19) .EQ. 'NO DISSOLVED-LEVELS' ) THEN
+C                                ===================
+C***     overrides the setting from the MODEL file (record LEVDISS)
+            BLEVELDISS = .FALSE.
+            WRITE (0,'(A)') 'NO DISSOLVED-LEVELS: level dissolution '
+     >                      // 'switched off'
+
       ELSE IF ( KARTE(:7) .EQ. 'NOCALIB' ) THEN
 C                               =======
             BCALIBRATED = .FALSE. 
