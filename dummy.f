@@ -1,3 +1,0 @@
-      SUBROUTINE DUMMY
-      RETURN
-      END
